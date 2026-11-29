@@ -239,7 +239,10 @@ export async function buildApp() {
     const size = fs.statSync(f).size;
     const type = MIME[path.extname(f).toLowerCase()] || 'application/octet-stream';
     reply.header('content-type', type).header('accept-ranges', 'bytes').header('cache-control', 'private, max-age=3600');
-    if (req.query.descargar) reply.header('content-disposition', `attachment; filename="${path.basename(f)}"`);
+    if (req.query.descargar) {
+      const name = String(req.query.nombre || '').replace(/[^\w.\- ]+/g, '').trim().slice(0, 100) || path.basename(f);
+      reply.header('content-disposition', `attachment; filename="${name.endsWith(path.extname(f)) ? name : name + path.extname(f)}"`);
+    }
     const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
     if (r) {
       const start = r[1] ? Number(r[1]) : size - Number(r[2]);

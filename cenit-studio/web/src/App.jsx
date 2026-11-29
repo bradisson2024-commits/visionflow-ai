@@ -14,8 +14,9 @@ import RadarViral from './pages/RadarViral.jsx';
 import RadarCanales from './pages/RadarCanales.jsx';
 import AnalisisCanal from './pages/AnalisisCanal.jsx';
 import Semanal from './pages/Semanal.jsx';
+import ThumbnailLab, { ThumbnailLabHome } from './pages/ThumbnailLab.jsx';
 
-const NAV = [['/crear', '＋', 'Crear vídeo'], ['/dashboard', '▦', 'Dashboard'], ['/proyectos', '▤', 'Proyectos'], ['/voces', '🎙', 'Voces'], ['/musica', '♪', 'Música'], ['/ayuda', '?', 'Ayuda'], ['/ajustes', '⚙', 'Ajustes']];
+const NAV = [['/crear', '＋', 'Crear vídeo'], ['/miniaturas', '🖼', 'Thumbnail Lab'], ['/dashboard', '▦', 'Dashboard'], ['/proyectos', '▤', 'Proyectos'], ['/voces', '🎙', 'Voces'], ['/musica', '♪', 'Música'], ['/ayuda', '?', 'Ayuda'], ['/ajustes', '⚙', 'Ajustes']];
 const RESEARCH = [['/radar-viral', '📈', 'Radar Viral'], ['/radar-canales', '📡', 'Radar de Canales'], ['/canales', '🔎', 'Análisis de canales'], ['/semanal', '🗓', 'Investigación semanal']];
 
 function Credits({ me }) {
@@ -65,6 +66,8 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Navigate to="/crear" replace />} />
           <Route path="/crear" element={<CrearVideo me={me} />} />
+          <Route path="/miniaturas" element={<ThumbnailLabHome />} />
+          <Route path="/miniaturas/:id" element={<ThumbnailLab onCredits={refreshMe} />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/proyectos" element={<Proyectos />} />
           <Route path="/proyectos/:id" element={<Editor onCredits={refreshMe} />} />

@@ -81,6 +81,33 @@ En **Ajustes** hay un botón «Probar conexión real» para cada servicio. Ahí 
 - **Veo:** anima personajes, objetos, cámara y entorno a partir de la imagen. Cobra créditos por segundo. En 1:1 se recorta, porque Veo no genera cuadrado.
 - **Movimiento de cámara:** gratis con FFmpeg, pero no mueve a los personajes.
 
+**Thumbnail Lab** (subir mi vídeo → miniatura)
+1. **Subir mi vídeo para analizar** (MP4, MOV, M4V o WEBM, también desde el móvil). Se comprueba el formato y el tamaño antes de subir, se sube por partes de 8 MB con barra de progreso, reintentos y cancelación, y se puede reanudar volviendo a elegir el mismo archivo. Al terminar, FFprobe confirma que es un vídeo legible y mide su duración, resolución y audio. Se muestran el nombre, la duración, la vista previa, el estado y los botones Iniciar análisis, Cambiar vídeo y Eliminar vídeo.
+2. **Análisis real del contenido (fuente A):**
+   - Se extraen fotogramas repartidos por **todo** el vídeo en orden temporal (de 8 a `THUMB_MAX_FRAMES`; si un fotograma sale negro o en una transición, se prueba otro del mismo tramo).
+   - La narración se transcribe por tramos de 10 minutos con sus tiempos.
+   - Gemini recibe cada fotograma con su número y minuto, junto con la transcripción.
+   - El informe incluye tema, idea principal, historia, problema, promesa, emoción, momentos de impacto, tensión y sorpresa, elementos, mejor concepto, qué no mostrar y texto recomendado.
+   - **El servidor descarta todo momento, elemento o concepto que no apunte a un fotograma o a un tiempo real del vídeo** y lo indica.
+   - El informe dice siempre qué se analizó: cuántos fotogramas se tomaron (muestreo, no el vídeo fotograma a fotograma) y si la narración se transcribió entera o sólo por tramos.
+3. **Investigación de YouTube (fuente B):**
+   - Las búsquedas salen del tema real del vídeo y se pueden editar.
+   - Se mide el rendimiento público de cada resultado: vistas, vistas por día y vistas por suscriptor. **YouTube no publica el CTR** y la app no lo afirma.
+   - Gemini analiza visualmente las miniaturas: estilo, emoción, composición, texto y colores. Descarta los vídeos que no tratan el mismo tema.
+   - Un patrón sólo cuenta si se repite en al menos 2 miniaturas relacionadas.
+   - Cada referencia se puede abrir en YouTube.
+4. **CREAR MINIATURAS BASADAS EN MI VÍDEO + YOUTUBE:** se crean 3 propuestas, **1 · Máxima curiosidad**, **2 · Máximo impacto emocional** y **3 · Concepto visual ganador**.
+   - Antes de generar las imágenes, el servidor comprueba que cada propuesta cite fotogramas reales, que la 3 use un patrón encontrado y que no se parezcan entre sí. Si algo falla, se pide de nuevo.
+   - Cada imagen se genera con los fotogramas citados como referencia y sin texto incrustado; el texto se añade en el editor.
+   - Si la IA de imágenes no está disponible, la base es el fotograma real y la app lo dice.
+   - Se puede volver a generar todo (con indicaciones), pedir otra imagen o usar cualquier fotograma.
+5. **Editar y descargar:**
+   - Lienzo 1280×720: texto arrastrable con tipografía, contorno, caja y sombra; brillo, contraste, saturación, viñeta y encuadre.
+   - Vista previa al tamaño de la lista de YouTube.
+   - La descarga se verifica en el servidor: 1280×720 en JPEG por debajo de 2 MB.
+
+Límites (configurables en `.env`): `THUMB_MAX_MB` (2048), `THUMB_MAX_MINUTES` (180), `THUMB_MAX_FRAMES` (36), `THUMB_MAX_AUDIO_MINUTES` (60; si el audio es más largo se transcriben tramos repartidos y se indica). El vídeo original se guarda en el disco del servidor (`STORAGE_DIR`) y se borra al eliminarlo o cambiarlo.
+
 **Radar Viral**
 - Filtros: nicho, subnicho, palabra clave, idiomas (hasta 4, el español primero), país, periodo (24 h, 3 días, 7 días, 30 días), duración, Shorts o vídeos largos, vistas mínimas, suscriptores, canales pequeños y canales nuevos.
 - Cada vídeo se compara con la mediana de las subidas recientes de su canal.
@@ -118,6 +145,7 @@ En **Ajustes** hay un botón «Probar conexión real» para cada servicio. Ahí 
 ```bash
 npm test                    # backend: PostgreSQL real, FFmpeg real, cola real
 node tests/ui.e2e.mjs       # interfaz en Chromium (necesita Playwright)
+node tests/thumbnails.e2e.mjs  # Thumbnail Lab completo en Chromium, escritorio y móvil
 ```
 
 Ambas pruebas crean su propia base de datos (`cenit_test` / `cenit_e2e`) con el usuario `postgres`. YouTube y Gemini se sustituyen por **dobles de pruebas** (`tests/fakes.js`) con el formato real de sus respuestas.
