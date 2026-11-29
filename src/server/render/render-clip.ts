@@ -25,7 +25,7 @@ function detectFaces(src: string, start: number, end: number, signal?: AbortSign
   const script = path.join(process.cwd(), "worker", "py", "face_track.py");
   return new Promise((resolve, reject) => {
     if (!existsSync(YUNET)) return reject(new Error("Modelo de detección de rostros no encontrado (ejecuta scripts/download-models.sh)."));
-    const p = spawn(env.PYTHON_PATH, ["-I", script, src, String(start), String(end), "4", YUNET], { signal });
+    const p = spawn(env.PYTHON_PATH, ["-I", script, src, String(start), String(end), "4", YUNET, env.FFMPEG_PATH], { signal });
     let out = "";
     let err = "";
     p.stdout.on("data", (d) => (out += d));

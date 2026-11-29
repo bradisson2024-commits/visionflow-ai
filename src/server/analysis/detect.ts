@@ -36,13 +36,13 @@ const candidateSchema = z.object({
   title: z.string(),
   topic: z.string(),
   momentType: z.enum(["historia", "pregunta", "explicación", "opinión fuerte", "dato sorprendente", "consejo práctico", "humor", "emoción", "debate", "otro"]),
-  hook: z.string(),
   reason: z.string(),
   scores: scoreSchema,
 });
 
+// Respuesta compacta: cuanto menos texto escribe el modelo, más rápido termina
+// (decisivo con IA local en CPU). El gancho y los temas se calculan en el servidor.
 export const analysisSchema = z.object({
-  topics: z.array(z.object({ name: z.string(), startSentence: z.number().int(), endSentence: z.number().int() })),
   clips: z.array(candidateSchema),
 });
 
@@ -87,14 +87,13 @@ Puntuación (0 a 100 cada criterio, sé exigente y usa todo el rango; 50 es un c
 - socialPotential: probabilidad de que se comparta, comente o guarde.
 Estas notas son una estimación editorial, no una garantía de resultados.
 
-Escribe title, topic, hook y reason en el mismo idioma que la transcripción. El title debe ser corto (máx. 70 caracteres) y atractivo, sin clickbait engañoso. El hook es la frase de apertura del clip tal como se dice. El reason explica en 1–2 frases por qué este momento tiene potencial.`;
+Escribe title, topic y reason en el mismo idioma que la transcripción. El title debe ser corto (máx. 70 caracteres) y atractivo, sin clickbait engañoso. El topic, de 1 a 3 palabras. El reason, UNA frase corta (máx. 20 palabras) sobre por qué este momento tiene potencial. Sé conciso: no añadas texto fuera del JSON.`;
 
-function buildUserPrompt(sentences: Sentence[], opts: DetectOptions, totalSec: number) {
-  const lines = sentences.map((s) => `[${s.i}] (${s.s.toFixed(1)}–${s.e.toFixed(1)}s) ${s.text}`).join("\n");
+function buildUserPrompt(sentences: Sentence[], opts: DetectOptions, totalSec: number, candidates: number) {
+  const lines = sentences.map((s) => `[${s.i}] (${Math.floor(s.s)}–${Math.ceil(s.e)}s) ${s.text}`).join("\n");
   return `Duración total del video: ${Math.round(totalSec)} s.
 Duración deseada de cada clip: entre ${opts.minSec} y ${opts.maxSec} segundos (calcúlala con los tiempos de las frases).
-Propón hasta ${Math.min(opts.maxClips * 2, 40)} candidatos ordenados de mejor a peor; sólo los que de verdad tengan potencial.
-Además, lista los temas del video con su rango de frases (cambios de tema).
+Propón hasta ${candidates} candidatos ordenados de mejor a peor; sólo los que de verdad tengan potencial.
 
 Transcripción en frases numeradas:
 ${lines}`;
@@ -156,16 +155,17 @@ export async function detectMoments(
 ) {
   if (sentences.length === 0) throw new Error("La transcripción está vacía: no se detectó voz en el video.");
   const parts = windows(sentences, opts.windowWords ?? 0);
-  const result: z.infer<typeof analysisSchema> = { topics: [], clips: [] };
+  // Con varias ventanas, pocos candidatos por ventana (menos texto que generar = más rápido).
+  const perWindow = parts.length > 1 ? Math.max(3, Math.min(8, Math.ceil((opts.maxClips * 1.5) / parts.length))) : Math.min(opts.maxClips * 2, 40);
+  const result: z.infer<typeof analysisSchema> = { clips: [] };
   for (let k = 0; k < parts.length; k++) {
     const r = await llm.generateJson({
       system: SYSTEM,
-      user: (parts.length > 1 ? `Este es el fragmento ${k + 1} de ${parts.length} del video; elige sólo momentos de este fragmento.\n` : "") + buildUserPrompt(parts[k], opts, totalSec),
+      user: (parts.length > 1 ? `Este es el fragmento ${k + 1} de ${parts.length} del video; elige sólo momentos de este fragmento.\n` : "") + buildUserPrompt(parts[k], opts, totalSec, perWindow),
       schema: analysisSchema,
       schemaName: "clip_analysis",
       signal,
     });
-    result.topics.push(...r.topics);
     result.clips.push(...r.clips);
     await onWindow?.(k + 1, parts.length);
   }
@@ -189,7 +189,7 @@ export async function detectMoments(
       sentenceEnd: b,
       title: c.title.trim().slice(0, 120),
       topic: c.topic.trim().slice(0, 80),
-      hook: c.hook.trim(),
+      hook: sentences[a].text, // la frase de apertura real del clip
       reason: c.reason.trim(),
       momentType: c.momentType,
       score: overallScore(breakdown),
@@ -212,5 +212,6 @@ export async function detectMoments(
     accepted.push(clip);
   }
   accepted.sort((x, y) => y.score - x.score);
-  return { clips: accepted.slice(0, opts.maxClips), topics: result.topics, rejected, candidates: result.clips.length };
+  const top = accepted.slice(0, opts.maxClips);
+  return { clips: top, topics: [...new Set(top.map((c) => c.topic).filter(Boolean))], rejected, candidates: result.clips.length };
 }

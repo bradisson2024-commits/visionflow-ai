@@ -51,7 +51,8 @@ export function ollamaProvider(): LlmProvider {
             model,
             stream: false,
             format: schemaJson,
-            options: { num_ctx: env.OLLAMA_NUM_CTX, temperature: 0.2 },
+            // num_predict limita la respuesta para que un modelo local no se alargue sin fin
+            options: { num_ctx: env.OLLAMA_NUM_CTX, temperature: 0.2, num_predict: 2048 },
             keep_alive: "2m", // libera la memoria pronto (equipos con poca RAM)
             messages: [
               { role: "system", content: `${req.system}\n\nResponde sólo con JSON válido que cumpla el esquema indicado.` },
