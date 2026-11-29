@@ -40,6 +40,7 @@ const VERIFIED = [
   },
   {
     id: '2d-stickman', name: '2D Stickman', motif: 'stickman',
+    compact: 'minimalist 2D stick figure cartoon, stickman characters drawn with black lines, round white head with simple expressive face, thin line arms and legs, flat vector illustration, clean outlines, colorful flat illustrated background, YouTube explainer animation style',
     description: 'Personajes stickman expresivos en escenarios ilustrados con encuadre cinematográfico.',
     prompt: '2D stickman illustration: characters are stick figures with a simple round expressive head (clear eyes, eyebrows and mouth showing emotion), thin black line body and limbs, drawn with clean confident black outlines; placed inside a fully illustrated, detailed 2D cartoon background that explains the story; cinematic composition and camera framing; flat colors with soft shading; consistent line weight',
     palette: 'líneas negras, fondos ilustrados con colores planos cálidos y fríos según la escena', paletteHex: ['#fdfaf3', '#1b1b1b', '#e9a23b', '#4b86b4'],
@@ -58,6 +59,7 @@ const VERIFIED = [
   },
   {
     id: 'stickman-cinematico', name: 'Stickman Cinemático', motif: 'stickman-cine',
+    compact: 'cinematic 2D stick figure illustration, stickman characters with round heads and thin black line limbs, dramatic movie lighting, painted detailed background, depth and atmosphere',
     description: 'Stickman con iluminación dramática, profundidad y encuadres de película.',
     prompt: 'cinematic stickman illustration, stick figure characters with simple expressive round heads, dramatic movie lighting, depth of field, atmospheric perspective, widescreen film still composition, detailed painted environments',
     palette: 'teal and orange cinematográfico, sombras profundas', paletteHex: ['#0f1c24', '#1f4e5f', '#e07b39', '#f2d0a4'],

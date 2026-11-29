@@ -306,7 +306,7 @@ export function buildCompactPrompt({ style, scene, characters }) {
   return [
     `${SHOT_EN[scene.shot] || scene.shot || 'cinematic shot'} of ${scene.image_prompt}`,
     ...characters.map(c => `${c.name}: ${c.description}`),
-    style.prompt,
+    style.compact || style.prompt,
     'cinematic composition, cinematic lighting, detailed illustrated background, consistent character design',
   ].filter(Boolean).join(', ');
 }

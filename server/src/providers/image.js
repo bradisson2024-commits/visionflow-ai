@@ -112,15 +112,15 @@ async function pollinationsImage({ prompt, compact, aspect, seed, signal, onProg
     : `${BASE_URLS.pollinations_anon}/prompt/${encodeURIComponent(text)}?${q}`;
   const run = async () => {
     // Sin clave el servicio limita la frecuencia: se espera y se reintenta (hasta ~4 min) antes de rendirse.
-    const waits = key ? [20, 45, 90] : [15, 30, 45, 60, 90];
+    const waits = key ? [20, 45, 90] : [46, 46, 60, 90];
     for (let attempt = 0; ; attempt++) {
-      onProgress?.(attempt ? `Pollinations ocupado, reintento ${attempt} de ${waits.length}…` : 'Pollinations está generando…');
+      onProgress?.(attempt ? `Pollinations ocupado, reintento ${attempt} de ${waits.length}…` : key ? 'Pollinations está generando…' : 'Pollinations sin clave (1 imagen cada 45 s; con clave gratuita es mucho más rápido)…');
       try {
         const res = await request('Pollinations', url, { headers: key ? { Authorization: `Bearer ${key}` } : {} }, { signal, retries: 2, timeoutMs: 180_000 });
         const type = res.headers.get('content-type') || '';
         const buf = Buffer.from(await res.arrayBuffer());
         if (!type.startsWith('image/') || buf.length < 2000) throw new ProviderError('Pollinations', 0, 'no devolvió una imagen: ' + buf.toString('utf8', 0, 200));
-        if (!key) await new Promise(r => setTimeout(r, 5000)); // pausa entre peticiones anónimas
+        if (!key) await new Promise(r => setTimeout(r, 46_000)); // sin clave: máximo 1 imagen cada 45 s (límite del servicio)
         return buf;
       } catch (e) {
         if (signal?.aborted) throw e;

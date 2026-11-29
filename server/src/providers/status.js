@@ -56,7 +56,7 @@ export async function checkProvider(kind, provider, { wait = false } = {}) {
       if (provider === 'pollinations') {
         return getKey('pollinations')
           ? ok('Clave gratuita configurada')
-          : ok('Sin clave: funciona, pero con marca de agua, menor calidad y sin elegir modelo. Crea una clave gratis en enter.pollinations.ai');
+          : fail('Sin clave: solo 1 imagen cada 45 s, con marca de agua y un modelo básico que NO respeta los estilos (stickman, etc.)', 'Crea una clave GRATIS en enter.pollinations.ai y pégala en «Claves API → Pollinations».');
       }
       if (provider === 'comfyui') {
         if (wait) await ensureComfyRunning();
