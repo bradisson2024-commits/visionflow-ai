@@ -20,6 +20,9 @@ export async function startFakes() {
   };
   const mp4 = path.join(dir, 'veo.mp4');
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=1280x720:r=24:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', mp4]);
+  const thumbJpg = path.join(dir, 'thumb.jpg');
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=480x270', '-frames:v', '1', thumbJpg]);
+  let base = '';
   const calls = { search: 0, videos: 0, channels: 0, playlistItems: 0, image: 0, tts: 0, veo: 0, text: 0 };
   let growth = 0;
 
@@ -44,7 +47,7 @@ export async function startFakes() {
   const videoItem = (id) => {
     const v = videos[id];
     const extra = id === 'vSmallHit03' ? growth * 5000 : 0;
-    return { id, snippet: { channelId: v.ch, channelTitle: channels[v.ch].title, title: v.title, description: v.ch === 'UCsmall00000000000000002' ? 'Hazte miembro: https://www.youtube.com/channel/UCsmall00000000000000002/join' : '', publishedAt: iso(v.ago), thumbnails: { high: { url: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` } }, defaultAudioLanguage: 'es' }, statistics: { viewCount: String(v.views + extra), likeCount: String(Math.round(v.views / 30)), commentCount: String(Math.round(v.views / 400)) }, contentDetails: { duration: v.dur }, paidProductPlacementDetails: { hasPaidProductPlacement: id === 'vMidHit0006' } };
+    return { id, snippet: { channelId: v.ch, channelTitle: channels[v.ch].title, title: v.title, description: v.ch === 'UCsmall00000000000000002' ? 'Hazte miembro: https://www.youtube.com/channel/UCsmall00000000000000002/join' : '', publishedAt: iso(v.ago), thumbnails: { high: { url: `${base}/vi/${id}/hqdefault.jpg` } }, defaultAudioLanguage: 'es' }, statistics: { viewCount: String(v.views + extra), likeCount: String(Math.round(v.views / 30)), commentCount: String(Math.round(v.views / 400)) }, contentDetails: { duration: v.dur }, paidProductPlacementDetails: { hasPaidProductPlacement: id === 'vMidHit0006' } };
   };
 
   function youtube(url, res) {
@@ -91,6 +94,51 @@ export async function startFakes() {
     calls.text++;
     if (/guionista profesional/.test(sys)) return send(res, 200, text(SCRIPT));
     if (/Mejoras ideas/.test(sys)) return send(res, 200, text(JSON.stringify({ mejorada: '¿Por qué el cangrejo de los cocoteros sabe a langosta? La respuesta está en lo que come.', por_que: 'más concreta' })));
+    // ---- Thumbnail Lab
+    if (/Analizas el vídeo del creador/.test(sys)) {
+      calls.thumbReport = (calls.thumbReport || 0) + 1;
+      calls.lastReportImages = parts.filter((p) => p.inlineData).length;
+      const fr = [...prompt.matchAll(/Fotograma (\d+) \((\d+):(\d+)\):/g)].map((m) => ({ i: +m[1], t: +m[2] * 60 + +m[3] }));
+      const last = fr[fr.length - 1];
+      return send(res, 200, text(JSON.stringify({
+        titulo_sugerido: 'La luz del faro abandonado', tema: 'Una mujer vuelve a encender un faro abandonado durante una tormenta', idea_principal: 'Hay historias que sólo se entienden subiendo hasta arriba',
+        historia: 'Marta llega al faro, sube la escalera y encuentra un diario.', problema: 'Nadie enciende la luz desde hace cuarenta años', promesa: 'Descubrir por qué se apagó', emocion_principal: 'misterio', emociones_secundarias: ['tensión'], nicho: 'Misterios', idioma: 'es',
+        momentos: [{ tipo: 'tension', fotograma: 2, tiempo: 0, descripcion: 'La tormenta golpea el faro', evidencia: 'ambos', cita: 'Marta llegó al faro una noche de tormenta.', potencial_miniatura: 5 },
+          { tipo: 'sorpresa', fotograma: last.i, tiempo: 0, descripcion: 'Aparece el viejo diario', evidencia: 'visual', cita: null, potencial_miniatura: 4 },
+          { tipo: 'impacto', fotograma: 999, tiempo: 9999, descripcion: 'Un dragón ataca el faro', evidencia: 'visual', cita: null, potencial_miniatura: 5 },
+          { tipo: 'impacto', fotograma: null, tiempo: 8.5, descripcion: 'Encuentra el diario cubierto de sal', evidencia: 'narracion', cita: 'Arriba encontró un viejo diario cubierto de sal.', potencial_miniatura: 4 }],
+        elementos: [{ nombre: 'Faro', tipo: 'lugar', fotogramas: [1, 2] }, { nombre: 'Diario', tipo: 'objeto', fotogramas: [last.i] }, { nombre: 'Unicornio', tipo: 'personaje', fotogramas: [] }],
+        imagenes_representativas: [{ fotograma: 2, por_que: 'la luz y la tormenta' }, { fotograma: 77, por_que: 'no existe' }],
+        curiosidad: ['por qué se apagó la luz'], revelaciones_a_evitar: ['lo que dice el diario'], mejor_concepto: { descripcion: 'Silueta frente a la luz del faro en la tormenta', fotogramas: [2, 500], por_que: 'pregunta visual' },
+        no_mostrar: ['el contenido del diario'], texto_recomendado: { usar: true, frase: '¿QUIÉN LA APAGÓ?', alternativas: ['40 AÑOS A OSCURAS'], por_que: 'pregunta corta' },
+        busquedas_youtube: ['misterio faro abandonado', 'faro abandonado historia'], limitaciones: [],
+      })));
+    }
+    if (/Analizas miniaturas de YouTube/.test(sys)) {
+      calls.thumbRefs = (calls.thumbRefs || 0) + 1;
+      const refs = [...prompt.matchAll(/Referencia (\d+): «([^»]+)»/g)].map((m) => ({ k: +m[1], title: m[2] }));
+      const rel = refs.filter((r) => !/Volcanes|normal/.test(r.title)).map((r) => r.k);
+      return send(res, 200, text(JSON.stringify({
+        referencias: refs.map((r) => ({ k: r.k, relacionada: rel.includes(r.k), estilo: 'ilustración oscura', emocion: 'misterio', composicion: 'faro centrado con luz', elementos_que_atraen: ['haz de luz'], texto_en_miniatura: '¿POR QUÉ?', colores: ['azul', 'ámbar'] })),
+        patrones: [{ nombre: 'Haz de luz en la oscuridad', descripcion: 'un punto de luz intensa sobre fondo oscuro', referencias: rel.slice(0, 3), por_que_funciona: 'contraste' },
+          { nombre: 'Patrón aislado', descripcion: 'sólo en una', referencias: rel.slice(0, 1), por_que_funciona: '—' },
+          { nombre: 'Pregunta en mayúsculas', descripcion: 'texto corto con interrogación', referencias: [...rel.slice(1, 3), 999], por_que_funciona: 'curiosidad' }],
+        estilos_repetidos: ['ilustración oscura'], emociones: ['misterio'], composiciones: ['sujeto centrado'], elementos_atencion: ['luz'], enfoques_creadores: ['misterio local'], que_evitar: ['saturar de texto'], resumen: 'Predominan faros iluminados de noche.',
+      })));
+    }
+    if (/director creativo de miniaturas/.test(sys)) {
+      calls.thumbPlan = (calls.thumbPlan || 0) + 1;
+      const fr = [...prompt.matchAll(/Fotograma (\d+) \(/g)].map((m) => +m[1]);
+      const retry = /Tu respuesta anterior/.test(prompt);
+      const fail = /probar fallo de imagen/.test(prompt);
+      const mk = (tipo, titulo, concepto, composicion, f, patrones, extra = '') => ({ tipo, titulo, concepto, representa: { descripcion: concepto, fotogramas: [f], tiempos: [], cita: null }, patrones, por_que_atrae: 'pregunta visual', texto: tipo === 'emocion' ? null : '¿QUIÉN?', composicion, prompt_imagen: `${tipo} lighthouse thumbnail ${extra}`, diferencias: `distinta de las otras por ${tipo}` });
+      const props = [
+        mk('curiosidad', 'La luz que nadie enciende', 'Una silueta mira hacia la ventana iluminada del faro abandonado bajo la tormenta', 'plano general contrapicado, faro a la derecha, texto arriba izquierda', fr[0], []),
+        mk('emocion', 'Sola contra la tormenta', 'Primer plano de la cara empapada de Marta con miedo y determinación', 'primer plano lateral, olas detrás, colores fríos', fr[1] || fr[0], ['P1'], fail ? 'FALLA' : ''),
+        mk('patron', 'El diario del faro', 'Mano sosteniendo el diario cubierto de sal iluminado por un haz de luz cálida', 'detalle cenital del objeto, haz diagonal, fondo negro', fr[fr.length - 1], retry ? ['P1', 'P2'] : []),
+      ];
+      return send(res, 200, text(JSON.stringify({ propuestas: props })));
+    }
     if (/Analizas vídeos de YouTube|Analizas contenidos/.test(sys)) return send(res, 200, text(JSON.stringify({ tema: 'Faros abandonados', gancho_inicial: 'Una luz que nadie enciende', estructura: ['misterio', 'pistas', 'revelación'], ritmo: 'cortes de 4–5 s', formato_visual: 'ilustración', duracion_aprox: '9 min', claves_rendimiento: ['misterio local', 'miniatura con luz'], idea_original_propuesta: 'La guardiana del faro y el diario perdido', plantilla_sugerida: 'misterio' })));
     if (/transcriptor exacto/.test(sys)) {
       const seg = [[0.2, 3.8, 'Marta llegó al faro una noche de tormenta.'], [4.0, 7.8, 'Nadie había encendido aquella luz en cuarenta años.'], [8.0, 11.8, 'Arriba encontró un viejo diario cubierto de sal.'], [12.0, 15.8, 'Y decidió encenderla otra vez.']];
@@ -131,10 +179,11 @@ export async function startFakes() {
       const m = /models\/([^:]+):generateContent/.exec(url.pathname);
       return gemini(m[1], body, res);
     }
+    if (url.pathname.startsWith('/vi/')) return send(res, 200, fs.readFileSync(thumbJpg), 'image/jpeg');
     if (url.pathname === '/articulo') return send(res, 200, `<html><body><h1>El faro</h1><p>${'Historia de un faro abandonado en la costa y del misterio de su luz. '.repeat(20)}</p></body></html>`, 'text/html; charset=utf-8');
     send(res, 404, {});
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${server.address().port}`;
+  base = `http://127.0.0.1:${server.address().port}`;
   return { server, calls, base, grow: () => { growth++; }, env: { YOUTUBE_API_BASE: `${base}/youtube/v3`, GEMINI_API_BASE: `${base}/gemini/v1beta`, YOUTUBE_API_KEY: 'clave-de-prueba', GEMINI_API_KEY: 'clave-de-prueba', VEO_POLL_MS: '50' } };
 }

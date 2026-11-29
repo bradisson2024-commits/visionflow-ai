@@ -34,7 +34,7 @@ async function runOne(j) {
   emit(j.owner_id, 'job', { job: j });
   try {
     const msg = await h.fn(j, { progress: (v, m) => progress(j, v, m) });
-    const [done] = await sql`update jobs set status = 'hecho', progress = 1, message = ${msg ?? null}, finished_at = now() where id = ${j.id} returning *`;
+    const [done] = await sql`update jobs set status = case when status = 'cancelado' then status else 'hecho' end, progress = 1, message = ${msg ?? null}, finished_at = now() where id = ${j.id} returning *`;
     emit(j.owner_id, 'job', { job: done });
   } catch (e) {
     const [fail] = await sql`update jobs set status = 'error', message = ${e.message}, finished_at = now() where id = ${j.id} returning *`;

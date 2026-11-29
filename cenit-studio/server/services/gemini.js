@@ -25,13 +25,15 @@ export function parseJson(text) {
 }
 
 /**
- * @param {{system?:string,prompt:string,json?:boolean,search?:boolean,pro?:boolean,images?:{mime:string,data:string}[],audio?:{mime:string,data:string},youtubeUrl?:string,temperature?:number}} o
+ * @param {{system?:string,prompt:string,json?:boolean,search?:boolean,pro?:boolean,images?:{mime:string,data:string}[],parts?:({text:string}|{mime:string,data:string})[],audio?:{mime:string,data:string},youtubeUrl?:string,temperature?:number}} o
  */
 export async function ask(o) {
   const parts = [];
   if (o.youtubeUrl) parts.push({ fileData: { fileUri: o.youtubeUrl } });
   if (o.audio) parts.push({ inlineData: { mimeType: o.audio.mime, data: o.audio.data } });
   for (const im of o.images || []) parts.push({ inlineData: { mimeType: im.mime, data: im.data } });
+  // Partes intercaladas (texto e imágenes en orden), p. ej. «Fotograma 3 (01:20)» seguido de su imagen.
+  for (const x of o.parts || []) parts.push(x.text != null ? { text: String(x.text) } : { inlineData: { mimeType: x.mime, data: x.data } });
   parts.push({ text: o.prompt });
   const body = { contents: [{ role: 'user', parts }], generationConfig: { temperature: o.temperature ?? 0.7, maxOutputTokens: 32768 } };
   if (o.system) body.systemInstruction = { parts: [{ text: o.system }] };
@@ -40,7 +42,7 @@ export async function ask(o) {
   const m = await model(o.pro ? 'pro' : 'text');
   let last;
   for (let i = 0; i < (o.json ? 3 : 1); i++) {
-    const r = await gen(o.search ? 'búsqueda' : o.youtubeUrl ? 'vídeo' : o.audio ? 'audio' : 'texto', m, body, o.timeout, o.attempts);
+    const r = await gen(o.op || (o.search ? 'búsqueda' : o.youtubeUrl ? 'vídeo' : o.audio ? 'audio' : 'texto'), m, body, o.timeout, o.attempts);
     const c = r.candidates?.[0];
     const text = (c?.content?.parts || []).map((p) => p.text || '').join('').trim();
     if (!text) { last = new ServiceError('Gemini', `respuesta vacía (${reason(r)})`); continue; }

@@ -9,6 +9,7 @@ import './modules/voices.js';
 import './modules/render.js';
 import './modules/inspired.js';
 import './modules/produce.js';
+import './modules/thumbnails.js';
 
 await migrate();
 const app = await buildApp();

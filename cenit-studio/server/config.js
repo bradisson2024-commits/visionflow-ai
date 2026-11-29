@@ -33,6 +33,11 @@ export const config = {
   get runWorker() { return e('RUN_WORKER', 'true') !== 'false'; },
   get initialCredits() { return Number(e('INITIAL_CREDITS', '20000')); },
   get adminEmails() { return e('ADMIN_EMAILS').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean); },
+  // Thumbnail Lab: límites de procesamiento de vídeos subidos (se muestran al usuario antes de subir)
+  get thumbMaxMb() { return Number(e('THUMB_MAX_MB', '2048')); },
+  get thumbMaxMinutes() { return Number(e('THUMB_MAX_MINUTES', '180')); },
+  get thumbMaxFrames() { return Math.max(6, Math.min(60, Number(e('THUMB_MAX_FRAMES', '36')))); },
+  get thumbMaxAudioMinutes() { return Number(e('THUMB_MAX_AUDIO_MINUTES', '60')); },
   // Bases de las APIs (sólo se cambian en pruebas, para apuntar a dobles locales)
   get youtubeBase() { return e('YOUTUBE_API_BASE', 'https://www.googleapis.com/youtube/v3'); },
   get geminiBase() { return e('GEMINI_API_BASE', 'https://generativelanguage.googleapis.com/v1beta'); },

@@ -27,20 +27,23 @@ import * as R from './modules/render.js';
 import * as PR from './modules/produce.js';
 import * as RD from './modules/radar.js';
 import * as WK from './modules/weekly.js';
+import * as TL from './modules/thumbnails.js';
 import { createInspired } from './modules/inspired.js';
 import { DEFAULT_THRESHOLDS, CATEGORY_LABELS } from './modules/metrics.js';
 import { GROUP_LABELS, YPP } from './modules/monetization.js';
 
-const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.flac': 'audio/flac', '.aac': 'audio/aac' };
+const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.flac': 'audio/flac', '.aac': 'audio/aac' };
 
 export async function buildApp() {
   const app = Fastify({ logger: false, bodyLimit: 30 * 1024 * 1024 });
   await app.register(multipart, { limits: { fileSize: 80 * 1024 * 1024 } });
+  // Partes binarias de la subida por trozos de Thumbnail Lab (vídeos grandes desde el móvil)
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: TL.CHUNK_BYTES + 1024 }, (req, body, done) => done(null, body));
 
   app.setErrorHandler((e, req, reply) => {
     const status = e.status || e.statusCode || 500;
     if (status >= 500 && !e.service) console.error(e);
-    reply.code(status).send({ error: e.message });
+    reply.code(status).send({ error: e.message, ...(e.payload || {}) });
   });
 
   // ---------------------------------------------------------------- sesión
@@ -203,12 +206,33 @@ export async function buildApp() {
   app.post('/api/semanal/:id/ejecutar', async (req) => WK.runNow(req.user, req.params.id));
   app.get('/api/semanal/:id/informes', async (req) => WK.listReports(req.user, req.params.id));
 
+  // ---------------------------------------------------------------- Thumbnail Lab (mi vídeo + YouTube → miniaturas)
+  app.get('/api/miniaturas/limites', async () => TL.limits());
+  app.get('/api/miniaturas', async (req) => TL.listLabs(req.user));
+  app.post('/api/miniaturas', async (req) => TL.startUpload(req.user, req.body || {}));
+  app.get('/api/miniaturas/:id', async (req) => TL.full(req.user, req.params.id));
+  app.patch('/api/miniaturas/:id', async (req) => TL.update(req.user, req.params.id, req.body || {}));
+  app.delete('/api/miniaturas/:id', async (req) => TL.deleteLab(req.user, req.params.id));
+  app.post('/api/miniaturas/:id/video', async (req) => TL.startUpload(req.user, req.body || {}, req.params.id));
+  app.put('/api/miniaturas/:id/video', async (req) => TL.appendChunk(req.user, req.params.id, Number(req.query.offset), req.body));
+  app.post('/api/miniaturas/:id/video/completar', async (req) => TL.completeUpload(req.user, req.params.id));
+  app.delete('/api/miniaturas/:id/video', async (req) => TL.deleteVideo(req.user, req.params.id));
+  app.post('/api/miniaturas/:id/analizar', async (req) => TL.requestAnalysis(req.user, req.params.id));
+  app.post('/api/miniaturas/:id/investigar', async (req) => TL.requestResearch(req.user, req.params.id, req.body || {}));
+  app.post('/api/miniaturas/:id/crear', async (req) => TL.requestProposals(req.user, req.params.id, req.body || {}));
+  app.post('/api/miniaturas/:id/cancelar', async (req) => TL.cancel(req.user, req.params.id));
+  app.post('/api/miniaturas/:id/propuestas/:n/imagen', async (req) => TL.redoProposalImage(req.user, req.params.id, req.params.n, req.body || {}));
+  app.post('/api/miniaturas/:id/propuestas/:n/subir', async (req) => TL.uploadProposalImage(req.user, req.params.id, req.params.n, (await file(req)).buffer));
+  app.post('/api/miniaturas/:id/final', async (req) => { const f = await file(req); return TL.saveFinal(req.user, req.params.id, { buffer: f.buffer, edit: f.fields.edit }); });
+
   // ---------------------------------------------------------------- archivos (con control de acceso)
   app.get('/api/archivo', async (req, reply) => {
     const key = String(req.query.key || '');
     if (!key || key.includes('..')) throw new AppError(400, 'Clave no válida');
     const m = /^proyectos\/([0-9a-f-]{36})\//.exec(key);
+    const tl = /^miniaturas\/([0-9a-f-]{36})\//.exec(key);
     if (m) await P.own(req.user, m[1]);
+    else if (tl) await TL.own(req.user, tl[1]);
     else if (key.startsWith('usuarios/') && !key.startsWith(`usuarios/${req.user.id}/`)) throw new AppError(403, 'Sin acceso');
     else if (!/^(usuarios|biblioteca|estilos)\//.test(key)) throw new AppError(403, 'Sin acceso');
     const f = await localPath(key);
