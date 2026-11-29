@@ -135,7 +135,8 @@ async function pollinationsImage({ prompt, compact, aspect, seed, signal, onProg
       }
     }
   };
-  const next = pollChain.then(run, run);
+  if (key) return run(); // con clave: varias imágenes a la vez (según «Imágenes en paralelo»)
+  const next = pollChain.then(run, run); // sin clave: de una en una
   pollChain = next.catch(() => {});
   return next;
 }

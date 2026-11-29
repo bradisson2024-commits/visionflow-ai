@@ -94,24 +94,82 @@ export async function analyzeScript({ title, script, style, savedCharacters = []
   const sentences = splitSentences(script);
   if (!sentences.length) throw new Error('El guion está vacío.');
   const provider = getSettings().llm_provider;
-  const size = ['ollama', 'groq'].includes(provider) ? 30 : 150;
-  if (sentences.length <= size) return analyzeChunk({ title, sentences, style, savedCharacters, language, signal });
-  const chunks = [];
-  for (let i = 0; i < sentences.length; i += size) chunks.push(sentences.slice(i, i + size));
-  let cast = [...savedCharacters];
-  const scenes = [];
-  const summaries = [];
-  for (let c = 0; c < chunks.length; c++) {
-    onProgress?.(c, chunks.length);
-    const prev = scenes.slice(-2).map(x => x.narration).join(' ');
-    const r = await analyzeChunk({ title: `${title || ''}${c ? ` (parte ${c + 1} de ${chunks.length}; viene de: «${prev.slice(-400)}»)` : ''}`, sentences: chunks[c], style, savedCharacters: cast, language, signal });
-    cast = r.characters.map(x => ({ key: x.key, name: x.name, description: x.description, role: x.role, saved: x.saved }));
-    for (const sc of r.scenes) scenes.push({ ...sc, idx: scenes.length });
-    if (r.summary) summaries.push(r.summary);
+  // Bloques pequeños = respuestas cortas y rápidas. En la nube se procesan varios a la vez;
+  // un modelo local (Ollama) no gana nada en paralelo.
+  const size = 24;
+  const parallel = provider === 'ollama' ? 1 : provider === 'groq' ? 2 : 4;
+  if (sentences.length <= size) {
+    onProgress?.(0, 1);
+    const r = await analyzeChunk({ title, sentences, style, savedCharacters, language, signal });
+    onProgress?.(1, 1);
+    return r;
   }
-  onProgress?.(chunks.length, chunks.length);
+  const chunks = [];
+  for (let i = 0; i < sentences.length; i += size) chunks.push({ i, sentences: sentences.slice(i, i + size) });
+  const total = chunks.length + 1;
+  let done = 0;
+  onProgress?.(done, total);
+
+  // 1) Reparto: una llamada corta identifica a todos los personajes del guion completo,
+  //    para que todos los bloques usen la MISMA ficha visual (consistencia).
+  const cast = await castPass({ title, script, savedCharacters, language, signal });
+  onProgress?.(++done, total);
+
+  // 2) Escenas: los bloques se analizan en paralelo con ese reparto.
+  const results = new Array(chunks.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(parallel, chunks.length) }, async () => {
+    while (next < chunks.length) {
+      const c = next++;
+      const prev = c ? chunks[c - 1].sentences.slice(-2).join(' ') : '';
+      results[c] = await analyzeChunk({
+        title: `${title || ''}${c ? ` (parte ${c + 1} de ${chunks.length}; viene de: «${prev.slice(-400)}»)` : ''}`,
+        sentences: chunks[c].sentences, style, savedCharacters: cast, language, signal,
+      });
+      onProgress?.(++done, total);
+    }
+  }));
+
+  const byKey = new Map(cast.map(c => [c.key, c]));
+  const scenes = [];
+  for (const r of results) {
+    for (const c of r.characters) if (!byKey.has(c.key)) byKey.set(c.key, c);
+    for (const sc of r.scenes) scenes.push({ ...sc, idx: scenes.length });
+  }
   const savedKeys = new Set(savedCharacters.map(x => x.key));
-  return { summary: summaries.join(' '), characters: cast.map(x => ({ ...x, saved: savedKeys.has(x.key) })), scenes };
+  return {
+    summary: results.map(r => r.summary).filter(Boolean)[0] || '',
+    characters: [...byKey.values()].map(x => ({ ...x, saved: savedKeys.has(x.key) })),
+    scenes,
+  };
+}
+
+const CAST_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['characters'],
+  properties: {
+    characters: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['key', 'name', 'description', 'role'],
+        properties: { key: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' }, role: { type: 'string', enum: ['principal', 'secundario'] } },
+      },
+    },
+  },
+};
+
+async function castPass({ title, script, savedCharacters, language, signal }) {
+  const known = savedCharacters.length ? savedCharacters.map(c => `- key "${c.key}": ${c.name} — ${c.description}`).join('\n') : '(ninguno)';
+  const r = await llm({
+    system: `Identificas los personajes recurrentes de un guion para un video ilustrado. Para cada uno: "key" corta en minúsculas, "name", "role" y "description" EN INGLÉS como ficha visual fija (género, edad aproximada, complexión, peinado/color de pelo, ropa con colores concretos, accesorios). Incluye solo personajes que aparecen visualmente (no conceptos ni marcas). Si hay personajes ya creados, conserva exactamente sus keys. Máximo 8 personajes. Idioma de "name": ${LANG_NAMES[language] || language}.`,
+    user: `Título: ${title || '(sin título)'}\nPersonajes ya creados:\n${known}\n\nGuion:\n${script.slice(0, 40000)}`,
+    schema: CAST_SCHEMA, signal, maxTokens: 4000,
+  });
+  const out = new Map(savedCharacters.map(c => [c.key, c]));
+  for (const c of r.characters || []) {
+    const key = String(c.key || c.name || '').toLowerCase().trim();
+    if (key && !out.has(key)) out.set(key, { key, name: c.name || key, description: c.description || '', role: c.role === 'secundario' ? 'secundario' : 'principal' });
+  }
+  return [...out.values()];
 }
 
 async function analyzeChunk({ title, sentences, style, savedCharacters = [], language = 'es', signal }) {

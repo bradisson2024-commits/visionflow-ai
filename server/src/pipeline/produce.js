@@ -91,9 +91,10 @@ async function stageAnalyze(p, ctx) {
   ctx.stage('analyzing', 1);
   const cast = projectCast(p.id, p.style_id);
   const saved = [...cast.values()].map(c => ({ key: c.char_key, name: c.name, description: c.description, role: c.role }));
+  let anTotal = 1;
   const result = await analyzeScript({
     title: p.title, script: p.script, style, savedCharacters: saved, language: p.narration.language || getSettings().language, signal: ctx.signal,
-    onProgress: (d, t) => ctx.tick(d, t, d < t ? `Analizando bloque ${d + 1} de ${t}` : 'Análisis completo'),
+    onProgress: (d, t) => { if (t !== anTotal) { anTotal = t; ctx.stage('analyzing', t, 'Analizando guion'); } ctx.tick(d, t, d < t ? (t > 1 ? `Partes analizadas: ${d} de ${t}` : 'La IA está leyendo el guion…') : 'Análisis completo'); },
   });
   ctx.tick(1, 1);
   ctx.log(`Guion analizado: ${result.scenes.length} escenas, ${result.characters.length} personajes.`);
@@ -136,8 +137,21 @@ export async function generateCharacterRef(character, style, { signal } = {}) {
   return out;
 }
 
+/** ¿El generador de imágenes elegido usa imágenes de referencia de personaje? */
+function imageProviderUsesRefs() {
+  const s = getSettings();
+  if (['openai', 'gemini', 'replicate'].includes(s.image_provider)) return true;
+  if (s.image_provider === 'comfyui') return (s.comfyui_workflow || '').includes('{{ref_image}}');
+  return false; // Pollinations y ComfyUI estándar: la consistencia va en el texto (ficha + semilla)
+}
+
 async function stageCharacters(p, ctx) {
   const style = getStyle(p.style_id);
+  if (!imageProviderUsesRefs()) {
+    ctx.stage('characters', 0, 'Personajes (ficha visual en cada escena)');
+    ctx.log('Este generador no usa imágenes de referencia: la consistencia se mantiene con la misma ficha visual y semilla en cada escena (más rápido).');
+    return;
+  }
   const used = new Set(loadScenes(p.id).flatMap(s => s.characters));
   const cast = projectCast(p.id, p.style_id);
   const missing = [...cast.values()].filter(c => used.has(c.char_key) && !(c.ref && fs.existsSync(c.ref)));

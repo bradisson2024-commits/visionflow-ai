@@ -9,6 +9,7 @@
 //    (ducking por sidechain) y se desvanece al final.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { runFfmpeg, probeDuration } from '../media.js';
 
 export const RESOLUTIONS = {
@@ -38,8 +39,10 @@ function motionExpr(camera, frames, enabled) {
 export async function renderSceneClip({ image, out, duration, camera, W, H, fps, transition, motion, signal }) {
   const frames = Math.max(2, Math.round(duration * fps));
   const m = motionExpr(camera, frames, motion);
-  // Se trabaja a 2x para que el zoom/paneo sea suave (zoompan redondea a píxeles enteros).
-  const W2 = W * 2, H2 = H * 2;
+  // Se trabaja a 1,5x para que el zoom/paneo sea suave (zoompan redondea a píxeles enteros)
+  // sin el coste de 2x.
+  const even = v => Math.round(v / 2) * 2;
+  const W2 = even(W * 1.5), H2 = even(H * 1.5);
   const fadeD = Math.min(0.35, duration / 4);
   const filters = [
     `scale=${W2}:${H2}:force_original_aspect_ratio=increase:flags=lanczos`,
@@ -79,16 +82,20 @@ export async function renderVideo({ workDir, scenes, outPath, aspect = '16:9', r
   fs.mkdirSync(dir, { recursive: true });
 
   // 1–3. Clips de video y audio por escena (orden estricto de la narración).
-  const clips = [], auds = [];
-  for (let i = 0; i < scenes.length; i++) {
-    const s = scenes[i];
-    const v = path.join(dir, `clip_${String(i).padStart(4, '0')}.mp4`);
-    const a = path.join(dir, `aud_${String(i).padStart(4, '0')}.wav`);
-    await renderSceneClip({ image: s.image, out: v, duration: s.duration, camera: s.camera, W, H, fps, transition, motion, signal });
-    await renderSceneAudio({ audio: s.audio, out: a, duration: s.duration, signal });
-    clips.push(v); auds.push(a);
-    onClip?.(i + 1, scenes.length);
-  }
+  // Varias escenas a la vez según los núcleos del procesador.
+  const clips = scenes.map((_, i) => path.join(dir, `clip_${String(i).padStart(4, '0')}.mp4`));
+  const auds = scenes.map((_, i) => path.join(dir, `aud_${String(i).padStart(4, '0')}.wav`));
+  const workers = Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2)));
+  let next = 0, done = 0;
+  await Promise.all(Array.from({ length: Math.min(workers, scenes.length) }, async () => {
+    while (next < scenes.length) {
+      const i = next++;
+      const s = scenes[i];
+      await renderSceneClip({ image: s.image, out: clips[i], duration: s.duration, camera: s.camera, W, H, fps, transition, motion, signal });
+      await renderSceneAudio({ audio: s.audio, out: auds[i], duration: s.duration, signal });
+      onClip?.(++done, scenes.length);
+    }
+  }));
   const vlist = path.join(dir, 'video.txt'), alist = path.join(dir, 'audio.txt');
   writeConcatList(vlist, clips);
   writeConcatList(alist, auds);
