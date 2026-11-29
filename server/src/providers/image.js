@@ -3,8 +3,8 @@
 // (OpenAI: /images/edits con varias imágenes; Gemini: imágenes en línea; Replicate: FLUX Kontext).
 import fs from 'node:fs';
 import path from 'node:path';
-import { getSettings, requireKey, BASE_URLS } from '../settings.js';
-import { json, buffer, ProviderError } from './http.js';
+import { getSettings, requireKey, getKey, BASE_URLS } from '../settings.js';
+import { json, buffer, request, ProviderError } from './http.js';
 import { comfyImage } from './comfyui.js';
 
 const OPENAI_SIZE = { '16:9': '1536x1024', '9:16': '1024x1536', '1:1': '1024x1024' };
@@ -87,7 +87,52 @@ async function comfyuiProvider({ prompt, compact, negative, refs, aspect, seed, 
   return comfyImage({ prompt: compact || prompt, negative, refs, aspect, seed, signal, onProgress });
 }
 
-const PROVIDERS = { openai: openaiImage, gemini: geminiImage, replicate: replicateImage, comfyui: comfyuiProvider };
+// GRATIS EN LA NUBE: Pollinations (FLUX). Clave gratuita opcional (enter.pollinations.ai);
+// sin clave se usa el acceso anónimo, más lento y con más límites. Las peticiones se hacen
+// de una en una para respetar los límites del servicio gratuito.
+const POLL_SIZE = { '16:9': [1280, 720], '9:16': [720, 1280], '1:1': [1024, 1024] };
+let pollChain = Promise.resolve();
+async function pollinationsImage({ prompt, compact, aspect, seed, signal, onProgress }) {
+  const s = getSettings();
+  const key = getKey('pollinations');
+  const [w, h] = POLL_SIZE[aspect] || POLL_SIZE['16:9'];
+  const text = (compact || prompt).replace(/\s+/g, ' ').slice(0, 1200);
+  const q = new URLSearchParams({ width: String(w), height: String(h), model: s.pollinations_model || 'flux', nologo: 'true', private: 'true', enhance: 'false' });
+  if (Number.isFinite(seed)) q.set('seed', String(seed));
+  const url = key
+    ? `${BASE_URLS.pollinations}/image/${encodeURIComponent(text)}?${q}`
+    : `${BASE_URLS.pollinations_anon}/prompt/${encodeURIComponent(text)}?${q}`;
+  const run = async () => {
+    // Sin clave el servicio limita la frecuencia: se espera y se reintenta (hasta ~4 min) antes de rendirse.
+    const waits = key ? [20, 45, 90] : [15, 30, 45, 60, 90];
+    for (let attempt = 0; ; attempt++) {
+      onProgress?.(attempt ? `Pollinations ocupado, reintento ${attempt} de ${waits.length}…` : 'Pollinations está generando…');
+      try {
+        const res = await request('Pollinations', url, { headers: key ? { Authorization: `Bearer ${key}` } : {} }, { signal, retries: 2, timeoutMs: 180_000 });
+        const type = res.headers.get('content-type') || '';
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (!type.startsWith('image/') || buf.length < 2000) throw new ProviderError('Pollinations', 0, 'no devolvió una imagen: ' + buf.toString('utf8', 0, 200));
+        if (!key) await new Promise(r => setTimeout(r, 5000)); // pausa entre peticiones anónimas
+        return buf;
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        const limited = [401, 402, 403, 429].includes(e.status);
+        if (limited && attempt < waits.length) { await new Promise(r => setTimeout(r, waits[attempt] * 1000)); continue; }
+        if (limited) {
+          throw new ProviderError('Pollinations', e.status, key
+            ? 'se agotó la cuota gratuita por ahora o la clave fue rechazada. Espera un rato y pulsa «Reanudar» (lo ya generado se conserva), o revisa tu clave en enter.pollinations.ai.'
+            : 'el acceso sin clave está limitado y no respondió tras varios intentos. Crea una clave GRATIS en enter.pollinations.ai, pégala en «Claves API → Pollinations» y pulsa «Reanudar».');
+        }
+        throw e;
+      }
+    }
+  };
+  const next = pollChain.then(run, run);
+  pollChain = next.catch(() => {});
+  return next;
+}
+
+const PROVIDERS = { openai: openaiImage, gemini: geminiImage, replicate: replicateImage, comfyui: comfyuiProvider, pollinations: pollinationsImage };
 
 /**
  * Genera una imagen y la guarda en outPath. Devuelve outPath.

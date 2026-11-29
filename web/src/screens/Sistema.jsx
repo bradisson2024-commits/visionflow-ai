@@ -135,11 +135,15 @@ function LocalServices() {
           <p className="hint" style={{ margin: '4px 0 0' }}>Después descarga voces en español en «Voces» → Piper (cada voz se descarga una sola vez, 20–110 MB).</p>
         </div>
         <div>
+          <div className="row"><b>Pollinations — imágenes en la nube</b><span className="chip gold">Gratis con límites</span><span className="chip ok">Sin instalar nada · rápido</span></div>
+          <p className="hint" style={{ margin: '4px 0 0' }}>Elige «Pollinations» en Ajustes → Imágenes. Funciona sin clave, pero con marca de agua y peor calidad. Con una <b>clave gratuita</b> de <span className="kbd">enter.pollinations.ai</span> (pégala abajo en «Pollinations») usa FLUX o Z-Image sin marca. El servicio gratuito tiene un límite diario: si se agota, espera y pulsa «Reanudar».</p>
+        </div>
+        <div>
           <div className="row"><b>ComfyUI — imágenes locales</b><span className="chip ok">Gratis · sin límites</span><span className="chip gold">Lento sin tarjeta gráfica NVIDIA</span></div>
           <ol className="hint" style={{ margin: '4px 0 0', paddingLeft: 18 }}>
             <li>Descarga «ComfyUI portable» para Windows desde <span className="kbd">github.com/comfyanonymous/ComfyUI/releases</span> y extráelo con 7-Zip.</li>
             <li>Descarga un modelo <span className="kbd">.safetensors</span> a <span className="kbd">ComfyUI\models\checkpoints</span>. Recomendados: <b>DreamShaper XL Lightning</b> (SDXL, 4–8 pasos, ≈7 GB; necesita GPU con 8 GB) o <b>DreamShaper 8</b> (SD 1.5, ≈2 GB; para equipos modestos o CPU). Ambos en <span className="kbd">huggingface.co/Lykon</span>.</li>
-            <li>Ábrelo con <span className="kbd">run_nvidia_gpu.bat</span> (NVIDIA) o <span className="kbd">run_cpu.bat</span>. Debe quedar en <span className="kbd">http://127.0.0.1:8188</span>.</li>
+            <li>No hace falta abrirlo a mano: si está en <span className="kbd">Documentos\ComfyUI_windows_portable</span>, Vimo lo arranca solo (en modo CPU si no hay NVIDIA).</li>
             <li>En «Ajustes → Imágenes» elige ComfyUI y pulsa el preajuste de tu modelo. En CPU cada imagen puede tardar varios minutos.</li>
           </ol>
         </div>
@@ -212,8 +216,10 @@ const FIELDS = [
     ['openai_llm_model', 'Modelo de OpenAI', null, v => v.llm_provider === 'openai'],
   ]],
   ['Imágenes', [
-    ['image_provider', 'Proveedor', [['comfyui', 'ComfyUI (local)' + FREE], ['openai', 'OpenAI (gpt-image-1) — de pago'], ['gemini', 'Nano Banana (Gemini) — ≈0,04 US$/imagen, requiere facturación'], ['replicate', 'Replicate (FLUX) — de pago']]],
+    ['image_provider', 'Proveedor', [['pollinations', 'Pollinations (nube, FLUX) — gratis con límites'], ['comfyui', 'ComfyUI (local)' + FREE], ['openai', 'OpenAI (gpt-image-1) — de pago'], ['gemini', 'Nano Banana (Gemini) — ≈0,04 US$/imagen, requiere facturación'], ['replicate', 'Replicate (FLUX) — de pago']]],
+    ['pollinations_model', 'Modelo de Pollinations (con clave)', [['flux', 'FLUX schnell (rápido)'], ['zimage', 'Z-Image Turbo (más nítido)']], v => v.image_provider === 'pollinations'],
     ['comfyui_url', 'Dirección de ComfyUI', null, v => v.image_provider === 'comfyui'],
+    ['comfyui_path', 'Carpeta de ComfyUI portable (para arrancarlo solo; vacío = Documentos)', null, v => v.image_provider === 'comfyui'],
     ['comfyui_checkpoint', 'Modelo (checkpoint) — vacío = el primero', 'models:comfyui', v => v.image_provider === 'comfyui'],
     ['comfyui_steps', 'Pasos', null, v => v.image_provider === 'comfyui'],
     ['comfyui_cfg', 'CFG', null, v => v.image_provider === 'comfyui'],

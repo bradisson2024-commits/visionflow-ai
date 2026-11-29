@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { getSettings, getKey, API_KEYS, BASE_URLS } from '../settings.js';
 import { json } from './http.js';
-import { comfyStatus, listCheckpoints } from './comfyui.js';
+import { comfyStatus, listCheckpoints, ensureComfyRunning, findComfyPath } from './comfyui.js';
 import { piperStatus } from './piper.js';
 import { FFMPEG } from '../media.js';
 
@@ -20,6 +20,7 @@ export const PROVIDER_INFO = {
     gemini: { label: 'Nano Banana (Gemini Image)', cost: 'De pago: ≈0,04 US$ por imagen (requiere facturación en Google)' },
     replicate: { label: 'Replicate (FLUX)', cost: 'De pago' },
     comfyui: { label: 'ComfyUI (local)', cost: 'Gratis y sin límites (usa tu computador)' },
+    pollinations: { label: 'Pollinations (nube)', cost: 'Gratis con límites (clave gratuita recomendada)' },
   },
   tts: {
     elevenlabs: { label: 'ElevenLabs', cost: 'Plan gratuito limitado / de pago' },
@@ -37,7 +38,7 @@ const ok = (message) => ({ ready: true, message });
 const fail = (message, fix) => ({ ready: false, message, fix });
 const keyCheck = (k) => (getKey(k) ? ok('Clave configurada') : fail(`Falta la clave de ${API_KEYS[k].label}`, 'Añádela en «Claves API».'));
 
-export async function checkProvider(kind, provider) {
+export async function checkProvider(kind, provider, { wait = false } = {}) {
   const s = getSettings();
   try {
     if (kind === 'llm') {
@@ -52,7 +53,21 @@ export async function checkProvider(kind, provider) {
       return keyCheck(provider);
     }
     if (kind === 'image') {
+      if (provider === 'pollinations') {
+        return getKey('pollinations')
+          ? ok('Clave gratuita configurada')
+          : ok('Sin clave: funciona, pero con marca de agua, menor calidad y sin elegir modelo. Crea una clave gratis en enter.pollinations.ai');
+      }
       if (provider === 'comfyui') {
+        if (wait) await ensureComfyRunning();
+        else {
+          try { await comfyStatus(); }
+          catch (e) {
+            if (!findComfyPath()) throw e;
+            ensureComfyRunning().catch(() => {}); // arranque en segundo plano
+            return fail('ComfyUI se está arrancando automáticamente (en CPU puede tardar 1–2 minutos)', 'Pulsa «Comprobar» de nuevo en un momento.');
+          }
+        }
         const st = await comfyStatus();
         if (!s.comfyui_workflow?.trim()) {
           const ck = await listCheckpoints();
@@ -87,6 +102,7 @@ export async function checkProvider(kind, provider) {
     }
   } catch (e) {
     const where = { ollama: s.ollama_url, comfyui: s.comfyui_url, kokoro: s.kokoro_url }[provider];
+    if (provider === 'comfyui' && !findComfyPath()) return fail(`No responde en ${where} y no se encontró la carpeta ComfyUI_windows_portable`, 'Instala ComfyUI portable en Documentos (o indica su carpeta en Ajustes → Imágenes), o elige Pollinations (gratis, sin instalar).');
     return fail(where ? `No responde en ${where}` : e.message, where ? `Inicia ${PROVIDER_INFO[kind]?.[provider]?.label || provider} y vuelve a comprobar.` : undefined);
   }
   return fail('Proveedor desconocido: ' + provider);

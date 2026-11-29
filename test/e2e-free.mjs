@@ -73,11 +73,11 @@ try {
 
   // ---- Modo gratuito activado de fábrica: no se usan ni se muestran servicios que piden saldo ----
   const def = (await (await fetch(base + '/api/settings')).json()).values;
-  check('De fábrica: modo gratuito y proveedores gratis (Gemini, ComfyUI, Piper, música local)', def.free_only === 'on' && def.llm_provider === 'gemini' && def.image_provider === 'comfyui' && def.tts_provider === 'piper' && def.music_provider === 'local');
+  check('De fábrica: modo gratuito y proveedores gratis (Gemini, Pollinations, Piper, música local)', def.free_only === 'on' && def.llm_provider === 'gemini' && def.image_provider === 'pollinations' && def.tts_provider === 'piper' && def.music_provider === 'local');
   // Aunque se guarde un proveedor de pago, en modo gratuito nunca se usa.
   await fetch(base + '/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ llm_provider: 'anthropic', image_provider: 'openai' }) });
   const forced = (await (await fetch(base + '/api/settings')).json()).values;
-  check('En modo gratuito un proveedor de pago guardado se sustituye por el gratis', forced.llm_provider === 'gemini' && forced.image_provider === 'comfyui');
+  check('En modo gratuito un proveedor de pago guardado se sustituye por el gratis', forced.llm_provider === 'gemini' && forced.image_provider === 'pollinations');
   await page.goto(base + '/#/claves');
   await page.locator('.card.section b', { hasText: 'Google Gemini' }).waitFor();
   check('Claves de pago (Anthropic, OpenAI, Replicate) ocultas en modo gratuito', await page.locator('.card.section b', { hasText: /^(Anthropic \(Claude\)|OpenAI|Replicate)$/ }).count() === 0);
@@ -91,6 +91,7 @@ try {
   const sel = label => page.locator('label.field', { hasText: label }).locator('select');
   const inp = label => page.locator('label.field', { hasText: label }).locator('input');
   await sel('Proveedor').first().selectOption('ollama');
+  await sel('Proveedor').nth(1).selectOption('comfyui');
   await inp('Dirección de Ollama').fill(mockUrl);
   await inp('Dirección de ComfyUI').fill(mockUrl);
   await page.getByRole('button', { name: 'Guardar ajustes' }).click();
@@ -172,7 +173,7 @@ try {
   check('Escenas creadas por Ollama con salida estructurada (JSON Schema)', p.scenes.length >= 4 && calls.some(c => c.provider === 'ollama' && c.schema));
   const comfy = calls.filter(c => c.provider === 'comfyui');
   check('ComfyUI recibió flujos válidos (nodos, entradas y enlaces correctos)', comfy.length >= p.scenes.length && comfy.every(c => !c.errors.length), `${comfy.length} trabajos`);
-  check('Prompt compacto con estilo 2D Stickman + escena + personaje', p.scenes.every(s => comfy.some(c => c.prompt?.startsWith('2D stickman illustration') && c.prompt.includes(s.image_prompt))));
+  check('Prompt compacto con estilo 2D Stickman + escena + personaje', p.scenes.every(s => comfy.some(c => c.prompt?.includes('2D stickman illustration') && c.prompt.includes(s.image_prompt))));
   check('Mismas fichas de personaje en sus escenas', comfy.filter(c => c.prompt?.includes('Tomás:')).every(c => c.prompt.includes('Tomás: stickman man, messy black hair, mustard yellow scarf, grey coat')));
   const seeds = comfy.filter(c => !c.prompt.includes('reference sheet')).map(c => c.seed);
   check('Semillas estables por proyecto (consistencia) y tamaño SD 1.5', new Set(seeds).size === seeds.length && comfy.every(c => c.size === '912x512' || c.size === '640x640'), comfy.map(c => c.size).join(','));

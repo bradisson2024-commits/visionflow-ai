@@ -243,11 +243,12 @@ const SHOT_EN = {
  * estilo + escena + fichas de personaje + encuadre + iluminación, separados por comas.
  */
 export function buildCompactPrompt({ style, scene, characters }) {
+  // La escena va PRIMERO: los modelos de difusión dan más peso al principio del texto,
+  // así la imagen representa lo que dice la narración; el estilo va después.
   return [
-    style.prompt,
-    scene.image_prompt,
+    `${SHOT_EN[scene.shot] || scene.shot || 'cinematic shot'} of ${scene.image_prompt}`,
     ...characters.map(c => `${c.name}: ${c.description}`),
-    SHOT_EN[scene.shot] || scene.shot,
+    style.prompt,
     'cinematic composition, cinematic lighting, detailed illustrated background, consistent character design',
   ].filter(Boolean).join(', ');
 }

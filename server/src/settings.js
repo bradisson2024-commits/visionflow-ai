@@ -8,6 +8,7 @@ export const API_KEYS = {
   gemini: { label: 'Google Gemini', env: 'GEMINI_API_KEY', use: 'GRATIS con límites para guion y escenas (cuota gratuita de AI Studio); las imágenes de Gemini normalmente requieren facturación', url: 'https://aistudio.google.com/apikey', free: true },
   replicate: { label: 'Replicate', env: 'REPLICATE_API_TOKEN', use: 'Imágenes con FLUX (FLUX Kontext para referencias de personaje)', url: 'https://replicate.com/account/api-tokens' },
   elevenlabs: { label: 'ElevenLabs', env: 'ELEVENLABS_API_KEY', use: 'Voces IA (narración) y Música IA', url: 'https://elevenlabs.io/app/settings/api-keys' },
+  pollinations: { label: 'Pollinations', env: 'POLLINATIONS_API_KEY', use: 'GRATIS (con límites): imágenes con FLUX en la nube, sin instalar nada. La clave es opcional pero recomendada (menos esperas)', url: 'https://enter.pollinations.ai', free: true },
   groq: { label: 'Groq', env: 'GROQ_API_KEY', use: 'GRATIS (con límites): análisis del guion y guiones con modelos abiertos (Llama, GPT-OSS, Qwen)', url: 'https://console.groq.com/keys', free: true },
 };
 
@@ -17,7 +18,7 @@ export const DEFAULTS = {
   anthropic_model: 'claude-opus-5-5',
   openai_llm_model: 'gpt-4.1',
   gemini_llm_model: 'gemini-2.5-flash',
-  image_provider: 'comfyui',
+  image_provider: 'pollinations',
   openai_image_model: 'gpt-image-1',
   openai_image_quality: 'medium',
   gemini_image_model: 'gemini-2.5-flash-image',
@@ -44,6 +45,8 @@ export const DEFAULTS = {
   ollama_url: 'http://127.0.0.1:11434',
   ollama_model: 'qwen2.5:7b',
   comfyui_url: 'http://127.0.0.1:8188',
+  comfyui_path: '', // carpeta de ComfyUI portable para arrancarlo automáticamente (vacío = buscar en Documentos)
+  pollinations_model: 'flux',
   comfyui_preset: 'sdxl_lightning',
   comfyui_checkpoint: '',
   comfyui_steps: '6',
@@ -59,7 +62,7 @@ export const DEFAULTS = {
 };
 
 /** Configuración de coste 0: todo gratis o local. */
-export const FREE_PRESET = { free_only: 'on', llm_provider: 'gemini', image_provider: 'comfyui', tts_provider: 'piper', music_provider: 'local' };
+export const FREE_PRESET = { free_only: 'on', llm_provider: 'gemini', image_provider: 'pollinations', tts_provider: 'piper', music_provider: 'local' };
 
 /** Proveedores que piden saldo / pago por uso. En modo gratuito no se usan ni se muestran. */
 export const PAID = {
@@ -80,6 +83,8 @@ export const BASE_URLS = {
   replicate: process.env.VIMO_REPLICATE_BASE_URL || 'https://api.replicate.com',
   elevenlabs: process.env.VIMO_ELEVENLABS_BASE_URL || 'https://api.elevenlabs.io',
   groq: process.env.VIMO_GROQ_BASE_URL || 'https://api.groq.com/openai',
+  pollinations: process.env.VIMO_POLLINATIONS_BASE_URL || 'https://gen.pollinations.ai',
+  pollinations_anon: process.env.VIMO_POLLINATIONS_ANON_URL || 'https://image.pollinations.ai',
 };
 
 function rawSettings() {

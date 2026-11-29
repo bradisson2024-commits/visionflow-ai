@@ -32,7 +32,8 @@ async function preflight(p, ctx, { analysis, images, voice, music }) {
   checks.push(['render', 'ffmpeg', 'Montaje']);
   const problems = [];
   for (const [kind, provider, label] of checks) {
-    const r = await checkProvider(kind, provider);
+    if (kind === 'image' && provider === 'comfyui') ctx.log('Comprobando ComfyUI (se arranca automáticamente si hace falta)…');
+    const r = await checkProvider(kind, provider, { wait: true });
     const name = PROVIDER_INFO[kind]?.[provider]?.label || provider;
     if (r.ready) ctx.log(`✓ ${label}: ${name} — ${r.message}`);
     else problems.push(`${label} (${name}): ${r.message}.${r.fix ? ' ' + r.fix : ''}`);

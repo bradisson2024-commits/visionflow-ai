@@ -14,7 +14,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
+import { spawn, spawnSync } from 'node:child_process';
 import { getSettings } from '../settings.js';
+import { DATA_DIR } from '../db.js';
 import { json, buffer, request, ProviderError } from './http.js';
 
 export const COMFY_PRESETS = {
@@ -161,4 +164,42 @@ export async function comfyImage({ prompt, negative, refs = [], aspect = '16:9',
     if (Date.now() - started > limit) throw new ProviderError('ComfyUI', 0, 'la imagen tardó más de 90 minutos; revisa la consola de ComfyUI.');
     await new Promise(r => setTimeout(r, 1000));
   }
+}
+
+
+// ---------- Arranque automático de ComfyUI portable ----------
+// Si ComfyUI no responde y Vimo encuentra la carpeta de ComfyUI portable, lo arranca él mismo
+// (en modo CPU si no hay tarjeta NVIDIA) y espera a que esté listo.
+export function findComfyPath() {
+  const s = getSettings();
+  const candidates = [s.comfyui_path, path.join(os.homedir(), 'Documents', 'ComfyUI_windows_portable'), path.join(os.homedir(), 'Documentos', 'ComfyUI_windows_portable'), path.join(os.homedir(), 'Desktop', 'ComfyUI_windows_portable')].filter(Boolean);
+  return candidates.find(d => fs.existsSync(path.join(d, 'ComfyUI', 'main.py'))) || null;
+}
+
+let starting = null;
+export async function ensureComfyRunning({ onProgress } = {}) {
+  try { await comfyStatus(); return { started: false }; } catch { /* no responde: intentar arrancarlo */ }
+  const dir = findComfyPath();
+  if (!dir) return { started: false, missing: true };
+  if (!starting) {
+    starting = (async () => {
+      const py = [path.join(dir, 'python_embeded', 'python.exe'), path.join(dir, 'python_embeded', 'python')].find(f => fs.existsSync(f)) || 'python';
+      const hasNvidia = spawnSync('nvidia-smi', ['-L']).status === 0;
+      const port = new URL(getSettings().comfyui_url).port || '8188';
+      const args = ['-s', path.join('ComfyUI', 'main.py'), '--windows-standalone-build', '--port', port, ...(hasNvidia ? [] : ['--cpu'])];
+      const logDir = path.join(DATA_DIR, 'logs');
+      fs.mkdirSync(logDir, { recursive: true });
+      const log = fs.openSync(path.join(logDir, 'comfyui.log'), 'a');
+      const child = spawn(py, args, { cwd: dir, stdio: ['ignore', log, log], windowsHide: true });
+      child.on('error', () => {});
+      const t0 = Date.now();
+      while (Date.now() - t0 < 5 * 60_000) {
+        await new Promise(r => setTimeout(r, 2000));
+        try { await comfyStatus(); return { started: true }; } catch { onProgress?.(`Arrancando ComfyUI… (${Math.round((Date.now() - t0) / 1000)} s)`); }
+        if (child.exitCode != null) throw new ProviderError('ComfyUI', 0, `no pudo arrancar (código ${child.exitCode}). Revisa ${path.join(logDir, 'comfyui.log')}`);
+      }
+      throw new ProviderError('ComfyUI', 0, 'tardó más de 5 minutos en arrancar.');
+    })().finally(() => { starting = null; });
+  }
+  return starting;
 }
