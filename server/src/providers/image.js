@@ -3,7 +3,7 @@
 // (OpenAI: /images/edits con varias imágenes; Gemini: imágenes en línea; Replicate: FLUX Kontext).
 import fs from 'node:fs';
 import path from 'node:path';
-import { getSettings, requireKey, getKey, BASE_URLS } from '../settings.js';
+import { getSettings, setSettings, requireKey, getKey, suggestedGeminiModel, BASE_URLS } from '../settings.js';
 import { json, buffer, request, ProviderError } from './http.js';
 import { comfyImage } from './comfyui.js';
 
@@ -40,13 +40,21 @@ async function geminiImage({ prompt, refs, aspect, signal }) {
   const s = getSettings();
   const parts = [{ text: prompt }];
   for (const p of refs.slice(0, 3)) parts.push({ inline_data: { mime_type: mime(p), data: fs.readFileSync(p).toString('base64') } });
-  let r;
-  try {
-  r = await json('Gemini', `${BASE_URLS.gemini}/v1beta/models/${s.gemini_image_model}:generateContent`, {
+  const call = model => json('Gemini', `${BASE_URLS.gemini}/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'x-goog-api-key': requireKey('gemini'), 'Content-Type': 'application/json' },
     body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect } } }),
   }, { signal });
+  let r;
+  try {
+    try { r = await call(s.gemini_image_model); }
+    catch (e) {
+      // Modelo retirado: se usa el que recomienda Google y se guarda.
+      const next = e.status === 404 && suggestedGeminiModel(e.message);
+      if (!next || next === s.gemini_image_model) throw e;
+      setSettings({ gemini_image_model: next });
+      r = await call(next);
+    }
   } catch (e) {
     if (e.status === 429 || /limit: 0|billing|FAILED_PRECONDITION/i.test(e.message)) {
       throw new ProviderError('Nano Banana (Gemini)', e.status, 'tu proyecto de Google no tiene facturación activa o se agotó la cuota. La generación de imágenes con Nano Banana por API requiere facturación: en aistudio.google.com/apikey pulsa «Configurar facturación» en tu proyecto. Detalle: ' + e.message.slice(0, 200));

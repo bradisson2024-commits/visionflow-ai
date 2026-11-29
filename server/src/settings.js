@@ -17,7 +17,7 @@ export const DEFAULTS = {
   llm_provider: 'gemini',
   anthropic_model: 'claude-opus-5-5',
   openai_llm_model: 'gpt-4.1',
-  gemini_llm_model: 'gemini-2.5-flash',
+  gemini_llm_model: 'gemini-3.8-flash',
   image_provider: 'pollinations',
   openai_image_model: 'gpt-image-1',
   openai_image_quality: 'medium',
@@ -106,6 +106,15 @@ export function setSettings(patch) {
     run('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, String(v));
   }
   return getSettings();
+}
+
+/**
+ * Si Google retira un modelo, su error indica cuál usar ("use models/xxx").
+ * Devuelve ese nombre o null.
+ */
+export function suggestedGeminiModel(message) {
+  const m = String(message || '').match(/use\s+models\/([\w.-]+)/i);
+  return m ? m[1] : null;
 }
 
 export function getKey(provider) {

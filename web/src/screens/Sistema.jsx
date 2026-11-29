@@ -208,7 +208,7 @@ export const PAID = { llm_provider: ['anthropic', 'openai'], image_provider: ['o
 const FIELDS = [
   ['Modelos de lenguaje (guion, escenas y prompts)', [
     ['llm_provider', 'Proveedor', [['gemini', 'Google Gemini' + ' — gratis con límites'], ['groq', 'Groq — gratis con límites'], ['ollama', 'Ollama (local)' + FREE], ['anthropic', 'Anthropic (Claude) — de pago'], ['openai', 'OpenAI — de pago']]],
-    ['gemini_llm_model', 'Modelo de Gemini', null, v => v.llm_provider === 'gemini'],
+    ['gemini_llm_model', 'Modelo de Gemini', 'models:gemini', v => v.llm_provider === 'gemini'],
     ['groq_model', 'Modelo de Groq', 'models:groq', v => v.llm_provider === 'groq'],
     ['ollama_model', 'Modelo de Ollama', 'models:ollama', v => v.llm_provider === 'ollama'],
     ['ollama_url', 'Dirección de Ollama', null, v => v.llm_provider === 'ollama'],
@@ -231,7 +231,7 @@ const FIELDS = [
     ['comfyui_workflow', 'Flujo personalizado (opcional, JSON «Save (API Format)» con {{prompt}}, {{negative}}, {{seed}}, {{width}}, {{height}}, {{ref_image}})', 'textarea', v => v.image_provider === 'comfyui'],
     ['openai_image_model', 'Modelo de OpenAI', null, v => v.image_provider === 'openai'],
     ['openai_image_quality', 'Calidad OpenAI', [['low', 'Baja'], ['medium', 'Media'], ['high', 'Alta']], v => v.image_provider === 'openai'],
-    ['gemini_image_model', 'Modelo Nano Banana', [['gemini-2.5-flash-image', 'Nano Banana (gemini-2.5-flash-image)'], ['gemini-3-pro-image-preview', 'Nano Banana Pro (gemini-3-pro-image-preview, más caro)']], v => v.image_provider === 'gemini'],
+    ['gemini_image_model', 'Modelo Nano Banana', 'models:gemini-image', v => v.image_provider === 'gemini'],
     ['replicate_model', 'Modelo Replicate (sin referencia)', null, v => v.image_provider === 'replicate'],
     ['replicate_ref_model', 'Modelo Replicate (con referencia)', null, v => v.image_provider === 'replicate'],
     ['image_concurrency', 'Imágenes en paralelo', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['6', '6']]],

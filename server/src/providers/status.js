@@ -124,6 +124,15 @@ export async function listModels(provider) {
   const s = getSettings();
   if (provider === 'ollama') return ((await json('Ollama', `${s.ollama_url.replace(/\/$/, '')}/api/tags`, {}, { retries: 0, timeoutMs: 5000 })).models || []).map(m => m.name);
   if (provider === 'comfyui') return listCheckpoints();
+  if (provider === 'gemini' || provider === 'gemini-image') {
+    const r = await json('Gemini', `${BASE_URLS.gemini}/v1beta/models?pageSize=200`, { headers: { 'x-goog-api-key': getKey('gemini') || '' } }, { retries: 0, timeoutMs: 10000 });
+    const img = provider === 'gemini-image';
+    return (r.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => m.name.replace(/^models\//, ''))
+      .filter(n => /^gemini/.test(n) && (img ? /image/.test(n) : !/image|tts|embedding|audio|live/.test(n)))
+      .sort().reverse();
+  }
   if (provider === 'groq') {
     const r = await json('Groq', `${BASE_URLS.groq}/v1/models`, { headers: { Authorization: `Bearer ${getKey('groq') || ''}` } }, { retries: 0, timeoutMs: 10000 });
     return (r.data || []).filter(m => !/whisper|tts|guard|playai|orpheus/i.test(m.id)).map(m => m.id).sort();

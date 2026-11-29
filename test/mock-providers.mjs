@@ -152,6 +152,16 @@ const server = http.createServer(async (req, res) => {
       rec.kind = 'tts'; rec.text = b.text;
       return send(200, makeTone(Math.max(1, b.text.split(/\s+/).length * 0.38), 200), 'audio/mpeg');
     }
+    // ---- Gemini (modelo retirado → Google recomienda otro) ----
+    if (url.pathname === '/v1beta/models') return send(200, { models: [{ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-3.8-flash-image', supportedGenerationMethods: ['generateContent'] }] });
+    if (url.pathname.startsWith('/v1beta/models/gemini-2.5-flash:')) return send(404, { error: { code: 404, message: 'This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements.', status: 'NOT_FOUND' } });
+    if (url.pathname.startsWith('/v1beta/models/gemini-3.8-flash:')) {
+      const b = JSON.parse(body);
+      rec.kind = 'llm'; rec.provider = 'gemini'; rec.model = 'gemini-3.8-flash';
+      const user = b.contents[0].parts[0].text;
+      const text = b.generationConfig?.responseSchema ? JSON.stringify(fakeStoryboard(user)) : 'Guion de prueba de Gemini.';
+      return send(200, { candidates: [{ content: { parts: [{ text }] } }] });
+    }
     // ---- Ollama (API local) ----
     if (url.pathname === '/api/tags') return send(200, { models: [{ name: 'qwen2.5:7b' }, { name: 'llama3.2:3b' }] });
     if (url.pathname === '/api/chat') {

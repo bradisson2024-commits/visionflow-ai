@@ -1,7 +1,7 @@
 // Modelos de lenguaje: análisis del guion (división en escenas) y redacción de guiones.
 // Proveedores: Anthropic (Claude, por defecto), OpenAI y Google Gemini.
 import Anthropic from '@anthropic-ai/sdk';
-import { getSettings, requireKey, BASE_URLS } from '../settings.js';
+import { getSettings, setSettings, requireKey, suggestedGeminiModel, BASE_URLS } from '../settings.js';
 import { json, ProviderError } from './http.js';
 
 function parseJsonText(provider, text) {
@@ -76,11 +76,20 @@ async function geminiCall({ system, user, schema, signal }) {
     contents: [{ role: 'user', parts: [{ text: user }] }],
     generationConfig: schema ? { responseMimeType: 'application/json', responseSchema: geminiSchema(schema) } : {},
   };
-  const r = await json('Gemini', `${BASE_URLS.gemini}/v1beta/models/${s.gemini_llm_model}:generateContent`, {
+  const call = model => json('Gemini', `${BASE_URLS.gemini}/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'x-goog-api-key': requireKey('gemini'), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   }, { signal });
+  let r;
+  try { r = await call(s.gemini_llm_model); }
+  catch (e) {
+    // Modelo retirado por Google: se cambia automáticamente al que Google recomienda y se guarda.
+    const next = e.status === 404 && suggestedGeminiModel(e.message);
+    if (!next || next === s.gemini_llm_model) throw e;
+    setSettings({ gemini_llm_model: next });
+    r = await call(next);
+  }
   const text = r.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
   if (!text) throw new ProviderError('Gemini', 0, 'respuesta vacía' + (r.promptFeedback?.blockReason ? ` (${r.promptFeedback.blockReason})` : ''));
   return schema ? parseJsonText('Gemini', text) : text.trim();
