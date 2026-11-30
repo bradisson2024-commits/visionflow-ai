@@ -47,6 +47,7 @@ export const DEFAULTS = {
   comfyui_url: 'http://127.0.0.1:8188',
   comfyui_path: '', // carpeta de ComfyUI portable para arrancarlo automáticamente (vacío = buscar en Documentos)
   pollinations_model: 'flux',
+  veo_model: 'veo-3.1-fast-generate-preview',
   comfyui_preset: 'sdxl_lightning',
   comfyui_checkpoint: '',
   comfyui_steps: '6',

@@ -11,7 +11,7 @@ export const projects = Router();
 
 const DEFAULT_NARRATION = { enabled: true, provider: null, voice_id: null, voice_name: null, speed: 1, stability: 0.5, style: 0, tone: '', language: 'es' };
 const DEFAULT_MUSIC = { mode: 'none', mood: 'historia', prompt: '', track_id: null, volume: 0.18 };
-const DEFAULT_OPTIONS = { aspect: '16:9', review_storyboard: false, avatar_id: null, transition: null, camera_motion: null, resolution: null };
+const DEFAULT_OPTIONS = { aspect: '16:9', review_storyboard: false, avatar_id: null, transition: null, camera_motion: null, resolution: null, animate: 'none' };
 
 function sceneOut(s) {
   return {
@@ -21,6 +21,9 @@ function sceneOut(s) {
     image_url: s.image_path && fs.existsSync(s.image_path) ? mediaUrl(s.image_path) : null,
     audio_url: s.audio_path && fs.existsSync(s.audio_path) ? mediaUrl(s.audio_path) : null,
     image_error: s.image_error,
+    animate: !!s.animate,
+    video_url: s.video_path && fs.existsSync(s.video_path) ? mediaUrl(s.video_path) : null,
+    video_error: s.video_error,
   };
 }
 
@@ -136,15 +139,15 @@ projects.post('/:id/duplicate', (req, res) => {
   const id = uid('prj_');
   const srcDir = projectDir(p.id), dstDir = projectDir(id);
   const remap = f => (f && f.startsWith(srcDir) && fs.existsSync(f) ? path.join(dstDir, path.relative(srcDir, f)) : f);
-  for (const sub of ['images', 'audio']) if (fs.existsSync(path.join(srcDir, sub))) fs.cpSync(path.join(srcDir, sub), path.join(dstDir, sub), { recursive: true });
+  for (const sub of ['images', 'audio', 'videos']) if (fs.existsSync(path.join(srcDir, sub))) fs.cpSync(path.join(srcDir, sub), path.join(dstDir, sub), { recursive: true });
   tx(() => {
     run(`INSERT INTO projects(id, title, script, style_id, narration_json, music_json, options_json, analysis_json, status, music_path, created_at, updated_at)
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, `${p.title} (copia)`, p.script, p.style_id, p.narration_json, p.music_json, p.options_json, p.analysis_json,
       loadScenes(p.id).length ? 'storyboard' : 'draft', p.music_path, now(), now());
     for (const s of loadScenes(p.id)) {
-      run(`INSERT INTO scenes(id, project_id, idx, narration, visual_description, characters_json, action, location, emotion, shot, camera, lighting, image_prompt, est_duration, image_path, audio_path, audio_duration, duration, updated_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uid('scn_'), id, s.idx, s.narration, s.visual_description, s.characters_json, s.action, s.location, s.emotion, s.shot, s.camera, s.lighting,
-        s.image_prompt, s.est_duration, remap(s.image_path), remap(s.audio_path), s.audio_duration, s.duration, now());
+      run(`INSERT INTO scenes(id, project_id, idx, narration, visual_description, characters_json, action, location, emotion, shot, camera, lighting, image_prompt, est_duration, image_path, audio_path, audio_duration, duration, animate, video_path, updated_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uid('scn_'), id, s.idx, s.narration, s.visual_description, s.characters_json, s.action, s.location, s.emotion, s.shot, s.camera, s.lighting,
+        s.image_prompt, s.est_duration, remap(s.image_path), remap(s.audio_path), s.audio_duration, s.duration, s.animate ? 1 : 0, remap(s.video_path), now());
     }
     for (const c of all('SELECT * FROM project_characters WHERE project_id = ?', p.id)) run('INSERT INTO project_characters(project_id, character_id, char_key) VALUES(?,?,?)', id, c.character_id, c.char_key);
   });
@@ -186,6 +189,7 @@ projects.put('/:id/scenes/:sid', (req, res) => {
   const fields = ['narration', 'visual_description', 'action', 'location', 'emotion', 'shot', 'camera', 'lighting', 'image_prompt'];
   const val = Object.fromEntries(fields.map(f => [f, b[f] ?? s[f]]));
   const chars = Array.isArray(b.characters) ? JSON.stringify(b.characters) : s.characters_json;
+  if (typeof b.animate === 'boolean') run('UPDATE scenes SET animate = ? WHERE id = ?', b.animate ? 1 : 0, s.id);
   const narrationChanged = val.narration !== s.narration;
   const imageChanged = val.image_prompt !== s.image_prompt || chars !== s.characters_json || val.shot !== s.shot || val.lighting !== s.lighting || val.emotion !== s.emotion;
   run(`UPDATE scenes SET narration=?, visual_description=?, action=?, location=?, emotion=?, shot=?, camera=?, lighting=?, image_prompt=?, characters_json=?,
@@ -204,6 +208,10 @@ projects.put('/:id/scenes/:sid', (req, res) => {
 projects.post('/:id/scenes/:sid/image', (req, res) => {
   const p = loadProject(req.params.id);
   res.status(202).json(enqueue(p.id, 'scene_image', { scene_id: req.params.sid }));
+});
+projects.post('/:id/scenes/:sid/video', (req, res) => {
+  const p = loadProject(req.params.id);
+  res.status(202).json(enqueue(p.id, 'scene_video', { scene_id: req.params.sid }));
 });
 projects.post('/:id/scenes/:sid/audio', (req, res) => {
   const p = loadProject(req.params.id);

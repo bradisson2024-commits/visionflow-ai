@@ -69,7 +69,8 @@ function fakeStoryboard(userText) {
   return { summary: 'Resumen de prueba generado por el servidor simulado.', characters, scenes };
 }
 
-let comfyN = 0;
+let comfyN = 0, veoN = 0;
+const veoOps = {};
 const comfyJobs = {};
 // Valida que el flujo enviado sea un grafo de ComfyUI correcto (formato API): nodos con class_type,
 // entradas obligatorias presentes y enlaces [id, salida] que apuntan a nodos existentes.
@@ -151,6 +152,28 @@ const server = http.createServer(async (req, res) => {
       const b = JSON.parse(body);
       rec.kind = 'tts'; rec.text = b.text;
       return send(200, makeTone(Math.max(1, b.text.split(/\s+/).length * 0.38), 200), 'audio/mpeg');
+    }
+    // ---- Veo (Gemini API, operación de larga duración) ----
+    if (/^\/v1beta\/models\/veo[^:]*:predictLongRunning$/.test(url.pathname)) {
+      const b = JSON.parse(body);
+      const img = b.instances?.[0]?.image || {};
+      rec.kind = 'video'; rec.provider = 'veo'; rec.prompt = b.instances?.[0]?.prompt; rec.format = img.bytesBase64Encoded ? 'bytes' : img.inlineData ? 'inline' : 'none';
+      if (img.bytesBase64Encoded) return send(400, { error: { code: 400, message: 'Invalid JSON payload received. Unknown name "bytesBase64Encoded" at \'instances[0].image\': Cannot find field.', status: 'INVALID_ARGUMENT' } });
+      if (!img.inlineData?.data) return send(400, { error: { code: 400, message: 'image required', status: 'INVALID_ARGUMENT' } });
+      const id = 'op' + (++veoN);
+      veoOps[id] = Date.now();
+      return send(200, { name: `models/veo-3.1-fast-generate-preview/operations/${id}` });
+    }
+    if (url.pathname.startsWith('/v1beta/models/veo-3.1-fast-generate-preview/operations/')) {
+      const id = url.pathname.split('/').pop();
+      if (Date.now() - veoOps[id] < 1500) return send(200, { name: url.pathname.slice(8), done: false });
+      return send(200, { name: url.pathname.slice(8), done: true, response: { generateVideoResponse: { generatedSamples: [{ video: { uri: `http://127.0.0.1:${PORT}/v1beta/files/${id}:download?alt=media` } }] } } });
+    }
+    if (url.pathname.startsWith('/v1beta/files/') && url.pathname.endsWith(':download')) {
+      if (req.headers['x-goog-api-key'] == null) return send(403, { error: { message: 'missing key' } });
+      const out = path.join(tmp, 'veo_' + Date.now() + '.mp4');
+      execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=24:d=8', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', out]);
+      return send(200, fs.readFileSync(out), 'video/mp4');
     }
     // ---- Gemini (modelo retirado → Google recomienda otro) ----
     if (url.pathname === '/v1beta/models') return send(200, { models: [{ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-3.8-flash-image', supportedGenerationMethods: ['generateContent'] }] });

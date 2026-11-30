@@ -5,6 +5,7 @@ import { getSettings, getKey, API_KEYS, BASE_URLS } from '../settings.js';
 import { json } from './http.js';
 import { comfyStatus, listCheckpoints, ensureComfyRunning, findComfyPath } from './comfyui.js';
 import { piperStatus } from './piper.js';
+import { listVeoModels } from './veo.js';
 import { FFMPEG } from '../media.js';
 
 export const PROVIDER_INFO = {
@@ -27,6 +28,9 @@ export const PROVIDER_INFO = {
     openai: { label: 'OpenAI TTS', cost: 'De pago' },
     piper: { label: 'Piper (local)', cost: 'Gratis y sin límites (usa tu computador)' },
     kokoro: { label: 'Kokoro (local)', cost: 'Gratis y sin límites (usa tu computador)' },
+  },
+  video: {
+    veo: { label: 'Veo (Google)', cost: 'De pago por segundo de video (requiere facturación en Google)' },
   },
   music: {
     local: { label: 'Compositor local de Vimo', cost: 'Gratis y sin límites' },
@@ -92,6 +96,7 @@ export async function checkProvider(kind, provider, { wait = false } = {}) {
       }
       return keyCheck(provider);
     }
+    if (kind === 'video') return getKey('gemini') ? ok('Clave de Gemini configurada (Veo requiere facturación activa en Google)') : fail('Falta la clave de Google Gemini', 'Añádela en «Claves API» y activa la facturación en AI Studio.');
     if (kind === 'music') {
       if (provider === 'local') return ok('Listo (no necesita instalación)');
       return keyCheck('elevenlabs');
@@ -124,6 +129,7 @@ export async function listModels(provider) {
   const s = getSettings();
   if (provider === 'ollama') return ((await json('Ollama', `${s.ollama_url.replace(/\/$/, '')}/api/tags`, {}, { retries: 0, timeoutMs: 5000 })).models || []).map(m => m.name);
   if (provider === 'comfyui') return listCheckpoints();
+  if (provider === 'veo') return listVeoModels();
   if (provider === 'pollinations') {
     // Modelos de imagen disponibles con la clave gratuita (excluye los «solo de pago»), del más barato al más caro.
     const r = await json('Pollinations', `${BASE_URLS.pollinations}/image/models`, {}, { retries: 0, timeoutMs: 15000 });

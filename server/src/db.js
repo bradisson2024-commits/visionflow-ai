@@ -138,6 +138,15 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 `);
 
+// Migraciones: columnas añadidas en versiones posteriores.
+function addColumn(table, col, type) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
+  if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+}
+addColumn('scenes', 'animate', 'INTEGER NOT NULL DEFAULT 0'); // animar esta escena con Veo
+addColumn('scenes', 'video_path', 'TEXT');
+addColumn('scenes', 'video_error', 'TEXT');
+
 export const now = () => new Date().toISOString();
 export const uid = (p = '') => p + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
 

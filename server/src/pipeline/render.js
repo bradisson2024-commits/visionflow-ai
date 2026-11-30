@@ -35,8 +35,24 @@ function motionExpr(camera, frames, enabled) {
   }
 }
 
+/** Clip a partir de un video animado (Veo): se ajusta al encuadre y a la duración de la escena. */
+async function renderVideoSceneClip({ video, out, duration, W, H, fps, transition, signal }) {
+  const frames = Math.max(2, Math.round(duration * fps));
+  const fadeD = Math.min(0.35, duration / 4);
+  const vf = [
+    `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos`, `crop=${W}:${H}`, `fps=${fps}`,
+    // si el clip es más corto que la narración, se mantiene el último fotograma
+    `tpad=stop_mode=clone:stop_duration=${Math.ceil(duration + 1)}`, `trim=duration=${duration.toFixed(3)}`, 'setpts=PTS-STARTPTS',
+    transition === 'fade' ? `fade=t=in:st=0:d=${fadeD.toFixed(3)},fade=t=out:st=${(duration - fadeD).toFixed(3)}:d=${fadeD.toFixed(3)}` : null,
+    'format=yuv420p',
+  ].filter(Boolean).join(',');
+  await runFfmpeg(['-y', '-i', video, '-vf', vf, '-frames:v', String(frames), '-r', String(fps), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-an', out], { signal });
+  return out;
+}
+
 /** Clip de video (sin audio) para una escena. */
-export async function renderSceneClip({ image, out, duration, camera, W, H, fps, transition, motion, signal }) {
+export async function renderSceneClip({ image, video, out, duration, camera, W, H, fps, transition, motion, signal }) {
+  if (video) return renderVideoSceneClip({ video, out, duration, W, H, fps, transition, signal });
   const frames = Math.max(2, Math.round(duration * fps));
   const m = motionExpr(camera, frames, motion);
   // Se trabaja a 1,5x para que el zoom/paneo sea suave (zoompan redondea a píxeles enteros)
@@ -91,7 +107,7 @@ export async function renderVideo({ workDir, scenes, outPath, aspect = '16:9', r
     while (next < scenes.length) {
       const i = next++;
       const s = scenes[i];
-      await renderSceneClip({ image: s.image, out: clips[i], duration: s.duration, camera: s.camera, W, H, fps, transition, motion, signal });
+      await renderSceneClip({ image: s.image, video: s.video, out: clips[i], duration: s.duration, camera: s.camera, W, H, fps, transition, motion, signal });
       await renderSceneAudio({ audio: s.audio, out: auds[i], duration: s.duration, signal });
       onClip?.(++done, scenes.length);
     }
@@ -119,7 +135,7 @@ export async function renderVideo({ workDir, scenes, outPath, aspect = '16:9', r
     vOut = '[vout]';
     idx++;
   }
-  let aOut = '[1:a]';
+  let aOut = '1:a'; // sin filtros: se usa la pista de narración directamente
   if (music) {
     args.push('-stream_loop', '-1', '-i', music);
     const fadeStart = Math.max(0, total - 2.5);

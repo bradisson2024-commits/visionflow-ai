@@ -206,6 +206,10 @@ function MoreOptions({ form, set }) {
         <label className="field">Formato
           <Seg value={form.options.aspect} onChange={v => setO({ aspect: v })} options={[{ value: '16:9', label: '16:9 YouTube' }, { value: '9:16', label: '9:16 Shorts' }, { value: '1:1', label: '1:1' }]} />
         </label>
+        <label className="field" style={{ gridColumn: '1 / -1' }}><span className="row" style={{ gap: 6 }}><Film size={15} /> Animar escenas con Veo (Google) <span className="chip gold">De pago por segundo · requiere facturación en Google</span></span>
+          <Seg value={form.options.animate || 'none'} onChange={v => setO({ animate: v })} options={[{ value: 'none', label: 'No animar (gratis)' }, { value: 'first', label: 'Solo la 1.ª escena (gancho)' }, { value: 'marked', label: 'Las que marque en el storyboard' }, { value: 'all', label: 'Todas' }]} />
+          <span className="hint">Veo convierte la imagen de la escena en un clip con movimiento (≈8 s), con el mismo estilo y personajes. La voz sigue siendo la de Vimo. Usa tu clave de Gemini.</span>
+        </label>
         <label className="field">Revisar storyboard antes de generar imágenes
           <Toggle on={!!form.options.review_storyboard} onChange={v => setO({ review_storyboard: v })} label="Revisar storyboard" />
         </label>

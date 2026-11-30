@@ -15,6 +15,7 @@ export const STAGES = {
   characters: 'Preparando personajes',
   storyboard: 'Storyboard listo para revisar',
   images: 'Generando imágenes',
+  animating: 'Animando escenas',
   voice: 'Preparando narración',
   music: 'Creando música',
   montage: 'Montando video',

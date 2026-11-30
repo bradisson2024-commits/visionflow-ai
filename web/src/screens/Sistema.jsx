@@ -243,6 +243,9 @@ const FIELDS = [
     ['openai_tts_model', 'Modelo de OpenAI', [['gpt-4o-mini-tts', 'gpt-4o-mini-tts'], ['tts-1-hd', 'tts-1-hd'], ['tts-1', 'tts-1']], v => v.tts_provider === 'openai'],
     ['language', 'Idioma por defecto', [['es', 'Español'], ['en', 'English'], ['pt', 'Português'], ['fr', 'Français'], ['it', 'Italiano'], ['de', 'Deutsch']]],
   ]],
+  ['Video animado (Veo, de pago)', [
+    ['veo_model', 'Modelo de Veo (los «fast» son más baratos)', 'models:veo'],
+  ]],
   ['Música', [
     ['music_provider', 'Música IA', [['local', 'Compositor local de Vimo' + FREE], ['elevenlabs', 'ElevenLabs Music — de pago']]],
     ['music_volume', 'Volumen de música por defecto (0–1)'],

@@ -9,6 +9,7 @@ import { analyzeScript, buildScenePrompt, buildCompactPrompt, seedFrom, estimate
 import { generateImage } from '../providers/image.js';
 import { synthesize, generateMusicTrack, MUSIC_MOODS } from '../providers/audio.js';
 import { probeDuration } from '../media.js';
+import { animateImage } from '../providers/veo.js';
 import { renderVideo, makeThumbnail } from './render.js';
 import { registerHandler } from '../jobs.js';
 import { checkProvider, PROVIDER_INFO } from '../providers/status.js';
@@ -29,6 +30,7 @@ async function preflight(p, ctx, { analysis, images, voice, music }) {
     checks.push(['tts', vp, 'Voz']);
   }
   if (music && p.music?.mode === 'generate') checks.push(['music', s.music_provider || 'local', 'Música']);
+  if (images && p.options?.animate && p.options.animate !== 'none') checks.push(['video', 'veo', 'Animación (Veo)']);
   checks.push(['render', 'ffmpeg', 'Montaje']);
   const problems = [];
   for (const [kind, provider, label] of checks) {
@@ -177,7 +179,8 @@ export async function generateSceneImage(p, scene, { signal, onProgress } = {}) 
   // Semilla estable por proyecto: mismas condiciones → mismo aspecto general en todas las escenas.
   const seed = (seedFrom(p.id) + scene.idx * 7919) % 2147483647;
   await generateImage({ prompt, compact, seed, refs, aspect, outPath: out, signal, onProgress });
-  run('UPDATE scenes SET image_path = ?, image_error = NULL, updated_at = ? WHERE id = ?', out, now(), scene.id);
+  // Imagen nueva → la animación anterior ya no corresponde.
+  run('UPDATE scenes SET image_path = ?, image_error = NULL, video_path = NULL, video_error = NULL, updated_at = ? WHERE id = ?', out, now(), scene.id);
   return out;
 }
 
@@ -208,6 +211,45 @@ export async function generateSceneAudio(p, scene, scenes, { signal } = {}) {
   const d = await probeDuration(out);
   run('UPDATE scenes SET audio_path = ?, audio_duration = ?, updated_at = ? WHERE id = ?', out, d, now(), scene.id);
   return out;
+}
+
+// ---------- Animación de escenas con Veo (opcional, de pago) ----------
+const CAMERA_EN = { zoom_in: 'slow push-in camera move', zoom_out: 'slow pull-back camera move', pan_left: 'slow pan to the left', pan_right: 'slow pan to the right', pan_up: 'slow tilt up', pan_down: 'slow tilt down', static: 'static camera' };
+
+export function scenesToAnimate(p, scenes) {
+  const mode = p.options.animate || 'none';
+  if (mode === 'none') return [];
+  return scenes.filter(sc => mode === 'all' || (mode === 'first' && sc.idx === 0) || (mode === 'marked' && sc.animate));
+}
+
+export async function generateSceneVideo(p, scene, { signal, onProgress } = {}) {
+  if (!scene.image_path || !fs.existsSync(scene.image_path)) throw new Error('La escena aún no tiene imagen para animar.');
+  const out = path.join(projectDir(p.id), 'videos', `scene_${String(scene.idx).padStart(4, '0')}.mp4`);
+  const prompt = `Animate this exact illustration, keeping the same art style, colors and characters. ${scene.image_prompt}. ${CAMERA_EN[scene.camera] || 'subtle camera move'}, natural subtle character motion, cinematic. No text, no captions.`;
+  await animateImage({ image: scene.image_path, prompt, aspect: p.options.aspect || '16:9', outPath: out, signal, onProgress });
+  run('UPDATE scenes SET video_path = ?, video_error = NULL, updated_at = ? WHERE id = ?', out, now(), scene.id);
+  return out;
+}
+
+async function stageAnimate(p, ctx) {
+  const all = loadScenes(p.id);
+  const targets = scenesToAnimate(p, all);
+  if (!targets.length) return;
+  const todo = targets.filter(sc => !(sc.video_path && fs.existsSync(sc.video_path)));
+  ctx.stage('animating', targets.length, 'Animando escenas con Veo');
+  let done = targets.length - todo.length;
+  ctx.tick(done, targets.length);
+  for (const sc of todo) { // de una en una: es costoso y tiene límites de uso
+    ctx.throwIfAborted();
+    try {
+      await generateSceneVideo(p, sc, { signal: ctx.signal, onProgress: m => ctx.tick(done, targets.length, `Escena ${sc.idx + 1}: ${m}`) });
+    } catch (e) {
+      run('UPDATE scenes SET video_error = ? WHERE id = ?', e.message, sc.id);
+      throw e;
+    }
+    ctx.tick(++done, targets.length, `Escena ${sc.idx + 1} animada`);
+    ctx.log(`Escena ${sc.idx + 1} animada con Veo.`);
+  }
 }
 
 async function stageVoice(p, ctx) {
@@ -278,7 +320,7 @@ async function stageRender(p, ctx, scenes, musicPath) {
   let rendering = false;
   const res = await renderVideo({
     workDir: dir,
-    scenes: scenes.map(sc => ({ image: sc.image_path, audio: p.narration.enabled ? sc.audio_path : null, duration: sc.duration, camera: sc.camera })),
+    scenes: scenes.map(sc => ({ image: sc.image_path, video: scenesToAnimate(p, [sc]).length && sc.video_path && fs.existsSync(sc.video_path) ? sc.video_path : null, audio: p.narration.enabled ? sc.audio_path : null, duration: sc.duration, camera: sc.camera })),
     outPath: tmp,
     aspect: p.options.aspect || '16:9',
     resolution: p.options.resolution || s.resolution,
@@ -325,6 +367,7 @@ async function produce(projectId, payload, ctx) {
     return { stage: 'storyboard' };
   }
   await stageImages(p, ctx);
+  await stageAnimate(loadProject(projectId), ctx);
   await stageVoice(p, ctx);
   const scenes = sceneDurations(p);
   const total = scenes.reduce((a, s) => a + s.duration, 0);
@@ -361,6 +404,19 @@ async function sceneImage(projectId, { scene_id }, ctx) {
 }
 
 /** Regenerar la narración de una escena concreta. */
+/** Animar (o volver a animar) una escena concreta con Veo. */
+async function sceneVideo(projectId, { scene_id }, ctx) {
+  const p = loadProject(projectId);
+  const scene = loadScenes(projectId).find(s => s.id === scene_id);
+  if (!scene) throw new Error('Escena no encontrada');
+  ctx.stage('animating', 1, `Animando la escena ${scene.idx + 1} con Veo`);
+  try { await generateSceneVideo(p, scene, { signal: ctx.signal, onProgress: m => ctx.tick(0, 1, m) }); }
+  catch (e) { run('UPDATE scenes SET video_error = ? WHERE id = ?', e.message, scene.id); throw e; }
+  ctx.tick(1, 1);
+  markOutdated(p);
+  return { stage: 'done' };
+}
+
 async function sceneAudio(projectId, { scene_id }, ctx) {
   const p = loadProject(projectId);
   const scenes = loadScenes(projectId);
@@ -422,3 +478,4 @@ registerHandler('extend', extend);
 registerHandler('storyboard', storyboard);
 registerHandler('scene_image', sceneImage);
 registerHandler('scene_audio', sceneAudio);
+registerHandler('scene_video', sceneVideo);

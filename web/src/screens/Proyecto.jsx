@@ -11,6 +11,7 @@ const STAGE_ORDER = [
   ['scenes', 'Creando escenas', LayoutList],
   ['characters', 'Personajes', Users],
   ['images', 'Generando imágenes', ImageIcon],
+  ['animating', 'Animando escenas', Clapperboard],
   ['voice', 'Preparando narración', Mic],
   ['music', 'Creando música', Music],
   ['montage', 'Montando video', Clapperboard],
@@ -119,6 +120,9 @@ export default function Proyecto({ id, navigate }) {
               onEdit={() => setEditScene(s)}
               onImage={() => act('img' + s.id, () => api.post(`/projects/${p.id}/scenes/${s.id}/image`))}
               onAudio={() => act('aud' + s.id, () => api.post(`/projects/${p.id}/scenes/${s.id}/audio`))}
+              onAnimate={() => act('vid' + s.id, () => api.post(`/projects/${p.id}/scenes/${s.id}/video`))}
+              onToggleAnimate={() => act('tog' + s.id, () => api.put(`/projects/${p.id}/scenes/${s.id}`, { animate: !s.animate }))}
+              animateMode={p.options?.animate || 'none'}
               narrationOn={p.narration.enabled} />)}
           </div>
         )}
@@ -135,7 +139,8 @@ function ProgressPanel({ job, project, onCancel, onResume, busy }) {
   const failed = !job && ['failed', 'canceled'].includes(project.status);
   const lj = job || project.last_job;
   const cur = lj?.stage;
-  const curIdx = STAGE_ORDER.findIndex(s => s[0] === cur);
+  const stages = STAGE_ORDER.filter(([k]) => k !== 'animating' || (project.options?.animate && project.options.animate !== 'none'));
+  const curIdx = stages.findIndex(s => s[0] === cur);
   const pct = lj ? Math.round((lj.progress || 0) * 100) : 0;
   return (
     <div className="card section">
@@ -150,7 +155,7 @@ function ProgressPanel({ job, project, onCancel, onResume, busy }) {
         </span>
       </h2>
       <div className="stages">
-        {STAGE_ORDER.map(([key, label, Icon], i) => {
+        {stages.map(([key, label, Icon], i) => {
           const state = failed ? (i < curIdx ? 'done' : '') : i < curIdx ? 'done' : i === curIdx ? 'current' : '';
           return <div key={key} className={`stage ${state}`}><div className="dot">{state === 'done' ? <Check /> : i === curIdx && failed ? <X color="var(--danger)" /> : <Icon />}</div>{label}</div>;
         })}
@@ -163,7 +168,7 @@ function ProgressPanel({ job, project, onCancel, onResume, busy }) {
   );
 }
 
-function SceneCard({ s, cast, onEdit, onImage, onAudio, disabled, busy, narrationOn }) {
+function SceneCard({ s, cast, onEdit, onImage, onAudio, onAnimate, onToggleAnimate, animateMode = 'none', disabled, busy, narrationOn }) {
   const [playing, setPlaying] = useState(null);
   const play = () => {
     if (playing) { playing.pause(); setPlaying(null); return; }
@@ -172,12 +177,15 @@ function SceneCard({ s, cast, onEdit, onImage, onAudio, disabled, busy, narratio
   return (
     <div className="card scene">
       <div className="img">
-        {s.image_url ? <img src={s.image_url} alt={`Escena ${s.idx + 1}`} loading="lazy" /> : s.image_error ? <div className="stack" style={{ alignItems: 'center', padding: 10, textAlign: 'center' }}><ImageOff /><span className="hint" style={{ color: 'var(--danger)' }}>{s.image_error.slice(0, 140)}</span></div> : <ImageIcon />}
+        {s.video_url ? <video src={s.video_url} poster={s.image_url || undefined} muted loop playsInline onMouseEnter={e => e.currentTarget.play()} onMouseLeave={e => e.currentTarget.pause()} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+          : s.image_url ? <img src={s.image_url} alt={`Escena ${s.idx + 1}`} loading="lazy" /> : s.image_error ? <div className="stack" style={{ alignItems: 'center', padding: 10, textAlign: 'center' }}><ImageOff /><span className="hint" style={{ color: 'var(--danger)' }}>{s.image_error.slice(0, 140)}</span></div> : <ImageIcon />}
         <span className="num">{s.idx + 1}</span>
         <span className="dur">{fmtDuration(s.duration || s.est_duration)}</span>
+        {s.video_url && <span className="chip gold" style={{ position: 'absolute', top: 8, right: 8 }}><Film /> Veo</span>}
       </div>
       <div className="body">
         <div className="narr">{s.narration}</div>
+        {s.video_error && <span className="hint" style={{ color: 'var(--danger)' }}>Veo: {s.video_error.slice(0, 160)}</span>}
         <div className="tags">
           {s.shot && <span className="chip">{s.shot}</span>}
           {s.emotion && <span className="chip">{s.emotion}</span>}
@@ -189,6 +197,8 @@ function SceneCard({ s, cast, onEdit, onImage, onAudio, disabled, busy, narratio
           <button className="icon-btn" title={s.image_url ? 'Regenerar imagen' : 'Generar imagen'} disabled={disabled} onClick={onImage}>{busy === 'img' + s.id ? <Spinner /> : <RefreshCw />}</button>
           {narrationOn && <button className="icon-btn" title="Regenerar narración de la escena" disabled={disabled} onClick={onAudio}>{busy === 'aud' + s.id ? <Spinner /> : <Volume2 />}</button>}
           {s.audio_url && <button className="icon-btn" title="Escuchar narración" onClick={play}>{playing ? <Square /> : <Play />}</button>}
+          {animateMode === 'marked' && <button className="icon-btn" title={s.animate ? 'Marcada para animar con Veo (clic para quitar)' : 'Marcar para animar con Veo'} disabled={disabled} onClick={onToggleAnimate} style={s.animate ? { color: 'var(--gold-ink)', background: 'var(--gold-soft)' } : undefined}><Film /></button>}
+          {animateMode !== 'none' && s.image_url && <button className="icon-btn" title={s.video_url ? 'Volver a animar con Veo (de pago)' : 'Animar ahora con Veo (de pago)'} disabled={disabled} onClick={onAnimate}>{busy === 'vid' + s.id ? <Spinner /> : <Clapperboard />}</button>}
         </div>
       </div>
     </div>
