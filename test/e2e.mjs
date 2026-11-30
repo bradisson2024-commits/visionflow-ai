@@ -136,7 +136,7 @@ try {
   const sceneImgCalls = imgCalls.filter(c => c.prompt?.includes('SCENE: '));
   const hashes = p.scenes.map(s => crypto.createHash('md5').update(fs.readFileSync(path.join(TMP, 'data', 'media', decodeURIComponent(s.image_url.split('?')[0].replace('/media/', ''))))).digest('hex'));
   check('Una imagen distinta por escena (sin repetir)', new Set(hashes).size === p.scenes.length, `${new Set(hashes).size}/${p.scenes.length}`);
-  const promptMatches = p.scenes.every(s => sceneImgCalls.some(c => c.prompt.includes(`SCENE: ${s.image_prompt}`) && c.prompt.includes('2D stickman illustration')));
+  const promptMatches = p.scenes.every(s => sceneImgCalls.some(c => c.prompt.includes(`SCENE: ${s.image_prompt}`) && c.prompt.includes('narrative 2D stickman cartoon illustration')));
   check('El prompt de cada imagen contiene su escena + el bloque de estilo 2D Stickman', promptMatches);
   const tomasScenes = p.scenes.filter(s => s.characters.includes('tomas'));
   const refCalls = sceneImgCalls.filter(c => c.prompt.includes('Tomás:'));

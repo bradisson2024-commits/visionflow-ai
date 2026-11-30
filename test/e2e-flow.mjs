@@ -64,7 +64,7 @@ try {
   const calls = await fetch(M + '/__calls').then(r => r.json());
   // 4→5: el generador de imágenes recibió exactamente esos prompts con el estilo stickman.
   const img = calls.filter(c => c.provider === 'comfyui');
-  check('4→5 Imágenes generadas con el prompt de cada escena + estilo stickman', pr.scenes.every(s => img.some(c => c.prompt.includes(s.image_prompt) && /stick figure/.test(c.prompt))) && pr.scenes.every(s => s.image_url));
+  check('4→5 Imágenes generadas con el prompt de cada escena + estilo stickman', pr.scenes.every(s => img.some(c => c.prompt.includes(s.image_prompt) && /stickman/.test(c.prompt))) && pr.scenes.every(s => s.image_url));
   // 5→6: LTX recibió la imagen de cada escena (subida a ComfyUI) y un flujo válido para su versión.
   const vids = calls.filter(c => c.provider === 'comfyui-ltx'), ups = calls.filter(c => c.provider === 'comfyui-upload');
   check('5→6 Animación LTX-Video por escena a partir de su imagen', vids.length === pr.scenes.length && ups.length === pr.scenes.length && vids.every(v => !v.errors.length && ups.some(u => u.name === v.image)), `${vids.length} clips, ${vids[0]?.size}, ${vids[0]?.frames} fotogramas`);

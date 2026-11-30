@@ -39,6 +39,21 @@ npm start             # http://127.0.0.1:5180
 Desarrollo: `npm run dev` (servidor) + `npm run dev:web` (Vite en :5173 con proxy).
 Variables opcionales: `PORT`, `HOST`, `VIMO_DATA_DIR` (por defecto `./data`).
 
+## Flujo de generación (8 etapas)
+
+1. **Sintetizar voz** — Piper/Kokoro/… frase a frase (con caché), o tu **audio subido**.
+2. **Transcribir audio** — con voz IA los tiempos salen exactos de la síntesis; con audio subido, **Whisper local** (whisper.cpp) obtiene texto y tiempos.
+3. **Dividir en escenas** — la IA agrupa frases completas en escenas lógicas; cada escena conoce su inicio y fin en la narración.
+4. **Generar prompts** — etapa propia: un prompt visual distinto por escena, a partir de su fragmento de narración (lugar con objetos, acción, emoción, encuadre, luz).
+5. **Generar imágenes** — con el estilo elegido (Pollinations, ComfyUI, …).
+6. **Generar animación** — **LTX-Video en ComfyUI** (local, gratis; necesita GPU NVIDIA ~8 GB+) o Veo (de pago, fuera del modo gratuito). «Sin IA» aplica solo zoom/paneo.
+7. **Ensamblar video** — narración por escena, música, transiciones y tiempos.
+8. **Renderizado** — MP4 H.264/AAC en la Biblioteca, listo para descargar.
+
+El panel **«Tu equipo»** (Ajustes y Claves API) detecta CPU, RAM y GPU y dice qué puede ejecutarse en local.
+
+Pruebas: `npm run test:flow` (cadena completa), `test:free`, `test:upload` (audio propio + Whisper), `test:veo`, `test:e2e`.
+
 ## Usar Vimo gratis (coste $0)
 
 En **Ajustes → «Usar configuración gratuita»** se eligen solo proveedores gratuitos. En **Claves API** el panel

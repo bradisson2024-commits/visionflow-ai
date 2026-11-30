@@ -173,7 +173,7 @@ try {
   check('Escenas creadas por Ollama con salida estructurada (JSON Schema)', p.scenes.length >= 4 && calls.some(c => c.provider === 'ollama' && c.schema));
   const comfy = calls.filter(c => c.provider === 'comfyui');
   check('ComfyUI recibió flujos válidos (nodos, entradas y enlaces correctos)', comfy.length >= p.scenes.length && comfy.every(c => !c.errors.length), `${comfy.length} trabajos`);
-  check('Prompt compacto con estilo 2D Stickman + escena + personaje', p.scenes.every(s => comfy.some(c => c.prompt?.includes('stick figure') && c.prompt.includes(s.image_prompt))));
+  check('Prompt compacto con estilo 2D Stickman + escena + personaje', p.scenes.every(s => comfy.some(c => c.prompt?.includes('stickman') && c.prompt.includes(s.image_prompt))));
   check('Mismas fichas de personaje en sus escenas', comfy.filter(c => c.prompt?.includes('Tomás:')).every(c => c.prompt.includes('Tomás: stickman man, messy black hair, mustard yellow scarf, grey coat')));
   const seeds = comfy.filter(c => !c.prompt.includes('reference sheet')).map(c => c.seed);
   check('Semillas estables por proyecto (consistencia) y tamaño SD 1.5', new Set(seeds).size === seeds.length && comfy.every(c => c.size === '912x512' || c.size === '640x640'), comfy.map(c => c.size).join(','));

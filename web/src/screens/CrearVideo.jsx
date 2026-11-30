@@ -162,6 +162,8 @@ export default function CrearVideo({ projectId, navigate, prefill }) {
         <Catalog styles={styles} selected={form.style_id} onSelect={id => set({ style_id: id })} onChanged={reloadStyles} />
       </div>
 
+      <GenerationSettings form={form} set={set} />
+
       <div className="card section">
         <button className="btn ghost" style={{ padding: 0, fontWeight: 650 }} onClick={() => setMore(!more)}>
           {more ? <ChevronDown /> : <ChevronRight />}<Settings2 /> Más opciones
@@ -233,14 +235,46 @@ function MoreOptions({ form, set }) {
             <option value="">Ninguno</option>{(avatars || []).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>
-        <label className="field">Formato
-          <Seg value={form.options.aspect} onChange={v => setO({ aspect: v })} options={[{ value: '16:9', label: '16:9 YouTube' }, { value: '9:16', label: '9:16 Shorts' }, { value: '1:1', label: '1:1' }]} />
-        </label>
-        <AnimationOption form={form} setO={setO} />
         <label className="field">Revisar storyboard antes de generar imágenes
           <Toggle on={!!form.options.review_storyboard} onChange={v => setO({ review_storyboard: v })} label="Revisar storyboard" />
         </label>
       </div>
+    </div>
+  );
+}
+
+const IMAGE_PROVIDERS = [
+  ['pollinations', 'Pollinations (nube) — gratis', true], ['comfyui', 'ComfyUI (local) — gratis', true],
+  ['gemini', 'Nano Banana (Gemini) — de pago', true], ['openai', 'OpenAI gpt-image-1 — de pago', false], ['replicate', 'Replicate FLUX — de pago', false],
+];
+
+/** Opciones de generación: proveedor de imágenes, calidad/resolución, formato y animación. */
+function GenerationSettings({ form, set }) {
+  const { data: st, setData } = useApi('/settings');
+  const [busy, run] = useAction();
+  const v = st?.values;
+  const setO = patch => set({ options: { ...form.options, ...patch } });
+  const saveSetting = patch => run('s', async () => setData(await api.put('/settings', patch)));
+  if (!v) return null;
+  const free = v.free_only !== 'off';
+  return (
+    <div className="card section">
+      <h2 className="section-title"><Settings2 /> Generación {busy && <Spinner size={14} />}</h2>
+      <div className="grid3">
+        <label className="field">Proveedor de imágenes
+          <select className="select" value={v.image_provider} onChange={e => saveSetting({ image_provider: e.target.value })}>
+            {IMAGE_PROVIDERS.filter(([, , allowed]) => !free || allowed).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+        <label className="field">Calidad y resolución del video
+          <Seg value={form.options.resolution || v.resolution} onChange={r => setO({ resolution: r })} options={[{ value: '720p', label: '720p (más rápido)' }, { value: '1080p', label: '1080p (Full HD)' }]} />
+        </label>
+        <label className="field">Formato
+          <Seg value={form.options.aspect} onChange={a => setO({ aspect: a })} options={[{ value: '16:9', label: '16:9 YouTube' }, { value: '9:16', label: '9:16 Shorts' }, { value: '1:1', label: '1:1' }]} />
+        </label>
+        <AnimationOption form={form} setO={setO} />
+      </div>
+      <p className="hint" style={{ margin: '8px 0 0' }}>Modelos, pasos y demás detalles de cada motor: <a href="#/ajustes">Ajustes</a>.</p>
     </div>
   );
 }
