@@ -250,3 +250,19 @@ test('cambiar el vídeo reinicia el laboratorio y borra lo anterior', async () =
   await ok('DELETE', `/api/miniaturas/${lab.id}/video`, { token: u1.token });
   assert.equal((await ok('GET', `/api/miniaturas/${lab.id}`, { token: u1.token })).video.duration, undefined);
 });
+
+test('si Cénit se cierra a mitad de un análisis, al reiniciar se puede reintentar enseguida', async () => {
+  const l0 = await upload(NOAUDIO);
+  const { recoverInterrupted } = await import('../server/modules/thumbnails.js');
+  const [j] = await sql`insert into jobs(owner_id, kind, payload, status, locked_at) values (${l0.owner_id}, 'miniatura.analizar', ${sql.json({ labId: l0.id })}, 'en_curso', now()) returning id`;
+  await sql`update thumb_labs set status = 'analizando', job_id = ${j.id} where id = ${l0.id}`;
+  assert.equal(await recoverInterrupted(), 1);
+  const l = await ok('GET', `/api/miniaturas/${l0.id}`, { token: u1.token });
+  assert.equal(l.status, 'subido', 'vuelve a «vídeo cargado» y no se queda en «analizando»');
+  assert.match(l.error, /se cerró antes de terminar/);
+  assert.ok(l.video.duration, 'el vídeo se conserva');
+  assert.equal(l.job.status, 'error');
+  await ok('POST', `/api/miniaturas/${l0.id}/analizar`, { token: u1.token });
+  await idle();
+  assert.equal((await ok('GET', `/api/miniaturas/${l0.id}`, { token: u1.token })).status, 'analizado', 'se puede reintentar');
+});

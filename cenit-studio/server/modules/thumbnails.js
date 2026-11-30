@@ -231,6 +231,23 @@ function labJob(kind, fn, concurrency = 2) {
   }, { concurrency });
 }
 
+/**
+ * Al arrancar el servidor: los trabajos del laboratorio que estaban «en curso» se interrumpieron porque Cénit se cerró.
+ * Se marcan como interrumpidos y el laboratorio vuelve a su estado estable (el vídeo y lo ya terminado se conservan),
+ * para que el usuario pueda reintentar enseguida en lugar de esperar a que la cola los recupere.
+ * Sólo lo llama el proceso que ejecuta la cola (RUN_WORKER=true).
+ */
+export async function recoverInterrupted() {
+  const stuck = await sql`select l.* from thumb_labs l join jobs j on j.id = l.job_id
+    where l.status in ('analizando','investigando','creando') and j.status = 'en_curso'`;
+  for (const l of stuck) {
+    const msg = 'Se interrumpió porque Cénit Studio se cerró antes de terminar. Tu vídeo sigue cargado: vuelve a pulsar el botón para reintentarlo.';
+    await sql`update jobs set status = 'error', message = ${msg}, finished_at = now() where id = ${l.job_id}`;
+    await sql`update thumb_labs set status = ${stable(l)}, cancel = false, error = ${msg}, updated_at = now() where id = ${l.id}`;
+  }
+  return stuck.length;
+}
+
 // ------------------------------------------------------------------ 2. análisis del vídeo (FUENTE A)
 /** Momentos repartidos por todo el vídeo, en orden temporal. */
 export function framePlan(duration, max = config.thumbMaxFrames) {
