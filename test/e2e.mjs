@@ -146,7 +146,7 @@ try {
   const sameDesc = refCalls.every(c => c.prompt.includes('Tomás: stickman man, messy black hair, mustard yellow scarf, grey coat'));
   check('Consistencia: misma ficha visual del personaje en todas sus escenas', sameDesc);
   const tts = calls.filter(c => c.kind === 'tts');
-  check('Narración generada por escena con la voz elegida', tts.length === p.scenes.length && tts.every(c => c.voice === 'nova'), `${tts.length} llamadas TTS, voz ${tts[0]?.voice}`);
+  check('Voz sintetizada frase a frase (guion completo, en orden) con la voz elegida', JSON.stringify(tts.map(c => c.text.trim()).sort()) === JSON.stringify(p.scenes.flatMap(sc => sc.narration.split(/(?<=[.!?])\s+/)).map(x => x.trim()).sort()) && tts.every(c => c.voice === 'nova'), `${tts.length} frases, voz ${tts[0]?.voice}`);
   check('Música IA generada', calls.some(c => c.kind === 'music') && !!p.music_url);
 
   // ---- MP4 real ----

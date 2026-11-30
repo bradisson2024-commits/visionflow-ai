@@ -146,6 +146,9 @@ function addColumn(table, col, type) {
 addColumn('scenes', 'animate', 'INTEGER NOT NULL DEFAULT 0'); // animar esta escena con Veo
 addColumn('scenes', 'video_path', 'TEXT');
 addColumn('scenes', 'video_error', 'TEXT');
+addColumn('scenes', 't_start', 'REAL'); // inicio de la escena en la narración (s)
+addColumn('scenes', 't_end', 'REAL');
+addColumn('projects', 'timeline_json', 'TEXT'); // frases de la narración con sus tiempos
 
 export const now = () => new Date().toISOString();
 export const uid = (p = '') => p + crypto.randomUUID().replace(/-/g, '').slice(0, 16);

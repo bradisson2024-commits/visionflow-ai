@@ -6,6 +6,7 @@ import { json } from './http.js';
 import { comfyStatus, listCheckpoints, ensureComfyRunning, findComfyPath } from './comfyui.js';
 import { piperStatus } from './piper.js';
 import { listVeoModels } from './veo.js';
+import { whisperStatus } from './whisper.js';
 import { FFMPEG } from '../media.js';
 
 export const PROVIDER_INFO = {
@@ -28,6 +29,9 @@ export const PROVIDER_INFO = {
     openai: { label: 'OpenAI TTS', cost: 'De pago' },
     piper: { label: 'Piper (local)', cost: 'Gratis y sin límites (usa tu computador)' },
     kokoro: { label: 'Kokoro (local)', cost: 'Gratis y sin límites (usa tu computador)' },
+  },
+  stt: {
+    whisper: { label: 'Whisper (local)', cost: 'Gratis y sin límites (usa tu computador)' },
   },
   video: {
     veo: { label: 'Veo (Google)', cost: 'De pago por segundo de video (requiere facturación en Google)' },
@@ -95,6 +99,12 @@ export async function checkProvider(kind, provider, { wait = false } = {}) {
         return ok(`Conectado · ${(r.voices || []).length} voces`);
       }
       return keyCheck(provider);
+    }
+    if (kind === 'stt') {
+      const w = whisperStatus();
+      if (!w.installed) return fail('Whisper no está instalado', 'Pulsa «Instalar Whisper» en «Claves API → Servicios locales».');
+      if (!w.model_ready) return fail(`Falta el modelo de Whisper (${w.model})`, 'Pulsa «Instalar Whisper» para descargarlo.');
+      return ok(`Instalado · modelo ${w.model}`);
     }
     if (kind === 'video') return getKey('gemini') ? ok('Clave de Gemini configurada (Veo requiere facturación activa en Google)') : fail('Falta la clave de Google Gemini', 'Añádela en «Claves API» y activa la facturación en AI Studio.');
     if (kind === 'music') {

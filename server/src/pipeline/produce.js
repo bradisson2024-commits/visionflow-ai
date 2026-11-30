@@ -1,13 +1,16 @@
-// Orquestación completa: guion → escenas → personajes → storyboard → imágenes → voz → música → montaje → render.
+// Orquestación completa, en el orden del flujo de Vimo:
+// 1 Sintetizar voz → 2 Transcribir/tiempos → 3 Dividir en escenas → 4 Generar prompts →
+// 5 Generar imágenes → 6 Generar animación → 7 Ensamblar video (narración + música) → 8 Renderizado.
 // Cada etapa es idempotente: si se interrumpe, al reanudar solo se genera lo que falta.
 import fs from 'node:fs';
 import path from 'node:path';
 import { all, get, run, now, uid, tx, parseJSON, projectDir, mediaSubdir } from '../db.js';
 import { getSettings, isPaidVoice } from '../settings.js';
 import { getStyle, styleBlock } from '../styles.js';
-import { analyzeScript, buildScenePrompt, buildCompactPrompt, seedFrom, estimateSeconds } from './analyze.js';
+import { analyzeScript, buildScenePrompt, buildCompactPrompt, seedFrom, estimateSeconds, generatePrompts, splitSentences } from './analyze.js';
+import { stageVoice, stageTranscribe, assembleSceneAudio, clearSceneVoice } from './narration.js';
 import { generateImage } from '../providers/image.js';
-import { synthesize, generateMusicTrack, MUSIC_MOODS } from '../providers/audio.js';
+import { generateMusicTrack, MUSIC_MOODS } from '../providers/audio.js';
 import { probeDuration } from '../media.js';
 import { animateImage } from '../providers/veo.js';
 import { renderVideo, makeThumbnail } from './render.js';
@@ -24,7 +27,8 @@ async function preflight(p, ctx, { analysis, images, voice, music }) {
   const checks = [];
   if (analysis) checks.push(['llm', s.llm_provider, 'Análisis del guion']);
   if (images) checks.push(['image', s.image_provider, 'Imágenes']);
-  if (voice && p.narration.enabled) {
+  if (voice && p.narration.enabled && p.narration.mode === 'upload') checks.push(['stt', 'whisper', 'Transcripción']);
+  else if (voice && p.narration.enabled) {
     const vp = p.narration.provider || s.tts_provider;
     if (s.free_only !== 'off' && isPaidVoice(vp)) throw new Error('La voz de este proyecto es de OpenAI (de pago) y el modo gratuito está activado. Pulsa «Editar», elige una voz gratis en Narración (Piper) y vuelve a crear el video.');
     checks.push(['tts', vp, 'Voz']);
@@ -88,20 +92,19 @@ async function pool(items, limit, fn, signal) {
 
 // ---------- Etapas ----------
 
-async function stageAnalyze(p, ctx) {
+async function stageScenes(p, ctx) {
   const style = getStyle(p.style_id);
-  ctx.stage('analyzing', 1);
+  ctx.stage('scenes', 1, 'Dividiendo en escenas');
   const cast = projectCast(p.id, p.style_id);
   const saved = [...cast.values()].map(c => ({ key: c.char_key, name: c.name, description: c.description, role: c.role }));
-  let anTotal = 1;
+  // Frases con tiempos (de la voz o de la transcripción); si aún no hay voz, las del guion.
+  const timeline = p.narration.enabled ? parseJSON(p.timeline_json, null)?.sentences || null : null;
+  const sentences = timeline?.length ? timeline.map(t => t.text) : splitSentences(p.script);
+  let total = 1;
   const result = await analyzeScript({
-    title: p.title, script: p.script, style, savedCharacters: saved, language: p.narration.language || getSettings().language, signal: ctx.signal,
-    onProgress: (d, t) => { if (t !== anTotal) { anTotal = t; ctx.stage('analyzing', t, 'Analizando guion'); } ctx.tick(d, t, d < t ? (t > 1 ? `Partes analizadas: ${d} de ${t}` : 'La IA está leyendo el guion…') : 'Análisis completo'); },
+    title: p.title, script: p.script, sentences, style, savedCharacters: saved, language: p.narration.language || getSettings().language, signal: ctx.signal,
+    onProgress: (d, t) => { if (t !== total) { total = t; ctx.stage('scenes', t, 'Dividiendo en escenas'); } ctx.tick(d, t, d < t ? (t > 1 ? `Partes de la historia analizadas: ${d} de ${t}` : 'La IA está leyendo la narración…') : 'Escenas definidas'); },
   });
-  ctx.tick(1, 1);
-  ctx.log(`Guion analizado: ${result.scenes.length} escenas, ${result.characters.length} personajes.`);
-
-  ctx.stage('scenes', result.scenes.length);
   const speed = p.narration.speed || 1;
   tx(() => {
     run('DELETE FROM scenes WHERE project_id = ?', p.id);
@@ -113,14 +116,31 @@ async function stageAnalyze(p, ctx) {
       run('INSERT INTO project_characters(project_id, character_id, char_key) VALUES(?,?,?)', p.id, cid, c.key);
     }
     for (const s of result.scenes) {
-      run(`INSERT INTO scenes(id, project_id, idx, narration, visual_description, characters_json, action, location, emotion, shot, camera, lighting, image_prompt, est_duration, updated_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        uid('scn_'), p.id, s.idx, s.narration, s.visual_description, JSON.stringify(s.characters), s.action, s.location, s.emotion, s.shot, s.camera, s.lighting, s.image_prompt,
-        estimateSeconds(s.narration, speed), now());
+      const tStart = timeline?.[s.from]?.start ?? null, tEnd = timeline?.[s.to]?.end ?? null;
+      run(`INSERT INTO scenes(id, project_id, idx, narration, visual_description, characters_json, action, location, emotion, shot, camera, lighting, image_prompt, est_duration, t_start, t_end, updated_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        uid('scn_'), p.id, s.idx, s.narration, s.visual_description, JSON.stringify(s.characters), s.action, s.location, s.emotion, s.shot, s.camera, s.lighting, null,
+        tStart != null && tEnd != null ? tEnd - tStart : estimateSeconds(s.narration, speed), tStart, tEnd, now());
     }
   });
   setProject(p.id, { analysis_json: JSON.stringify({ summary: result.summary, analyzed_at: now(), style_id: p.style_id }) });
-  ctx.tick(result.scenes.length, result.scenes.length, `${result.scenes.length} escenas creadas`);
+  ctx.tick(total, total, `${result.scenes.length} escenas`);
+  ctx.log(`Narración dividida en ${result.scenes.length} escenas${timeline ? ' (con sus tiempos exactos)' : ''}; ${result.characters.length} personajes.`);
+}
+
+/** Etapa 4: un prompt visual distinto para cada escena, escrito a partir de su fragmento de narración. */
+async function stagePrompts(p, ctx) {
+  const scenes = loadScenes(p.id);
+  const todo = scenes.filter(s => !s.image_prompt);
+  ctx.stage('prompts', Math.max(1, todo.length), 'Generando prompts con IA');
+  if (!todo.length) { ctx.tick(1, 1, 'Prompts ya generados'); return; }
+  const cast = [...projectCast(p.id, p.style_id).values()].map(c => ({ key: c.char_key, name: c.name, description: c.description }));
+  const prompts = await generatePrompts({
+    scenes: todo, style: getStyle(p.style_id), cast, language: p.narration.language || getSettings().language, signal: ctx.signal,
+    onProgress: (d, t) => ctx.tick(Math.min(todo.length, Math.round((d / t) * todo.length)), todo.length, `Prompts escritos: ${Math.min(todo.length, Math.round((d / t) * todo.length))} de ${todo.length}`),
+  });
+  tx(() => { for (const s of todo) run('UPDATE scenes SET image_prompt = ?, updated_at = ? WHERE id = ?', prompts.get(s.idx), now(), s.id); });
+  ctx.log(`Prompts generados para ${todo.length} escenas.`);
 }
 
 export async function generateCharacterRef(character, style, { signal } = {}) {
@@ -204,15 +224,6 @@ async function stageImages(p, ctx) {
   }
 }
 
-export async function generateSceneAudio(p, scene, scenes, { signal } = {}) {
-  const out = path.join(projectDir(p.id), 'audio', `scene_${String(scene.idx).padStart(4, '0')}.mp3`);
-  const prev = scenes[scene.idx - 1], next = scenes[scene.idx + 1];
-  await synthesize({ text: scene.narration, voice: p.narration, outPath: out, context: { previous_text: prev?.narration, next_text: next?.narration }, signal });
-  const d = await probeDuration(out);
-  run('UPDATE scenes SET audio_path = ?, audio_duration = ?, updated_at = ? WHERE id = ?', out, d, now(), scene.id);
-  return out;
-}
-
 // ---------- Animación de escenas con Veo (opcional, de pago) ----------
 const CAMERA_EN = { zoom_in: 'slow push-in camera move', zoom_out: 'slow pull-back camera move', pan_left: 'slow pan to the left', pan_right: 'slow pan to the right', pan_up: 'slow tilt up', pan_down: 'slow tilt down', static: 'static camera' };
 
@@ -252,29 +263,14 @@ async function stageAnimate(p, ctx) {
   }
 }
 
-async function stageVoice(p, ctx) {
-  const scenes = loadScenes(p.id);
-  if (!p.narration.enabled) {
-    ctx.stage('voice', 0, 'Narración desactivada');
-    return;
-  }
-  const todo = scenes.filter(s => !(s.audio_path && fs.existsSync(s.audio_path)));
-  ctx.stage('voice', scenes.length);
-  let done = scenes.length - todo.length;
-  ctx.tick(done, scenes.length);
-  // En serie para respetar los límites de concurrencia de los planes de voz.
-  for (const s of todo) {
-    ctx.throwIfAborted();
-    await generateSceneAudio(p, s, scenes, ctx);
-    ctx.tick(++done, scenes.length, `Narración ${done}/${scenes.length}`);
-  }
-}
-
 function sceneDurations(p) {
   const pad = Number(getSettings().scene_padding) || 0.35;
   const scenes = loadScenes(p.id);
   for (const s of scenes) {
-    const d = p.narration.enabled && s.audio_duration ? s.audio_duration + 0.12 + pad : Math.max(3, s.est_duration || estimateSeconds(s.narration));
+    // Audio subido: la escena dura exactamente su tramo del audio original (ya incluye las pausas reales).
+    const d = p.narration.enabled && s.audio_duration
+      ? (p.narration.mode === 'upload' ? s.audio_duration : s.audio_duration + 0.12 + pad)
+      : Math.max(3, s.est_duration || estimateSeconds(s.narration));
     run('UPDATE scenes SET duration = ? WHERE id = ?', d, s.id);
     s.duration = d;
   }
@@ -350,41 +346,60 @@ async function stageRender(p, ctx, scenes, musicPath) {
 /** Crear video completo. payload.reanalyze fuerza un nuevo análisis del guion. */
 async function produce(projectId, payload, ctx) {
   let p = loadProject(projectId);
-  if (!p.script.trim()) throw new Error('El guion está vacío.');
+  const upload = p.narration.enabled && p.narration.mode === 'upload';
+  if (!upload && !p.script.trim()) throw new Error('El guion está vacío.');
   getStyle(p.style_id);
   setProject(p.id, { status: 'processing', error: null });
 
-  const haveScenes = loadScenes(p.id).length > 0;
+  let haveScenes = loadScenes(p.id).length > 0;
   const reviewFirst = p.options.review_storyboard && !payload.approved;
-  await preflight(p, ctx, { analysis: payload.reanalyze || !haveScenes, images: !reviewFirst, voice: !reviewFirst, music: !reviewFirst });
-  if (payload.reanalyze || !haveScenes) await stageAnalyze(p, ctx);
-  p = loadProject(projectId);
+  await preflight(p, ctx, { analysis: payload.reanalyze || !haveScenes || loadScenes(p.id).some(s => !s.image_prompt), images: !reviewFirst, voice: true, music: !reviewFirst });
 
+  // 1–2. Voz y tiempos (o audio subido + transcripción).
+  if (p.narration.enabled) {
+    if (!upload) await stageVoice(p, ctx, haveScenes && !payload.reanalyze ? loadScenes(p.id) : null);
+    p = loadProject(projectId);
+    if (!upload || !haveScenes || payload.reanalyze) await stageTranscribe(p, ctx);
+    p = loadProject(projectId);
+  }
+  // 3. Escenas.
+  if (payload.reanalyze || !haveScenes) await stageScenes(p, ctx);
+  p = loadProject(projectId);
+  // 4. Prompts.
+  await stagePrompts(p, ctx);
+  // Personajes (referencias, solo si el generador las usa) y revisión opcional.
   await stageCharacters(p, ctx);
-  if (p.options.review_storyboard && !payload.approved) {
+  if (reviewFirst) {
     setProject(p.id, { status: 'storyboard' });
     ctx.stage('storyboard', 0);
     return { stage: 'storyboard' };
   }
+  // 5–6. Imágenes y animación.
   await stageImages(p, ctx);
   await stageAnimate(loadProject(projectId), ctx);
-  await stageVoice(p, ctx);
+  // 7. Ensamblar: narración por escena, tiempos y música.
+  p = loadProject(projectId);
+  if (p.narration.enabled) await assembleSceneAudio(p, loadScenes(p.id), ctx);
   const scenes = sceneDurations(p);
   const total = scenes.reduce((a, s) => a + s.duration, 0);
   const musicPath = await stageMusic(p, ctx, total);
+  // 8. Render.
   p = loadProject(projectId);
   await stageRender(p, ctx, scenes, musicPath);
   return { stage: 'done' };
 }
 
-/** Solo storyboard (análisis + escenas), sin imágenes. */
+/** Solo storyboard: escenas + prompts (con audio subido, primero se transcribe). */
 async function storyboard(projectId, payload, ctx) {
-  const p = loadProject(projectId);
-  if (!p.script.trim()) throw new Error('El guion está vacío.');
+  let p = loadProject(projectId);
+  const upload = p.narration.enabled && p.narration.mode === 'upload';
+  if (!upload && !p.script.trim()) throw new Error('El guion está vacío.');
   getStyle(p.style_id);
   setProject(p.id, { status: 'processing', error: null });
-  await preflight(p, ctx, { analysis: true });
-  await stageAnalyze(p, ctx);
+  await preflight(p, ctx, { analysis: true, voice: upload });
+  if (upload) { await stageTranscribe(p, ctx); p = loadProject(projectId); }
+  await stageScenes(p, ctx);
+  await stagePrompts(loadProject(projectId), ctx);
   setProject(p.id, { status: 'storyboard' });
   ctx.stage('storyboard', 0);
   return { stage: 'storyboard' };
@@ -422,9 +437,9 @@ async function sceneAudio(projectId, { scene_id }, ctx) {
   const scenes = loadScenes(projectId);
   const scene = scenes.find(s => s.id === scene_id);
   if (!scene) throw new Error('Escena no encontrada');
-  ctx.stage('voice', 1, `Regenerando narración de la escena ${scene.idx + 1}`);
-  await generateSceneAudio(p, scene, scenes, ctx);
-  ctx.tick(1, 1);
+  if (p.narration.mode === 'upload') throw new Error('Esta narración es tu audio subido: no se puede regenerar con voz IA.');
+  clearSceneVoice(p, scene);
+  await assembleSceneAudio(p, [scene], ctx);
   markOutdated(p);
   return { stage: 'done' };
 }
@@ -443,6 +458,7 @@ function markOutdated(p) {
 async function extend(projectId, { text }, ctx) {
   let p = loadProject(projectId);
   if (!text?.trim()) throw new Error('Escribe el texto con el que quieres continuar el video.');
+  if (p.narration.mode === 'upload') throw new Error('La extensión necesita voz IA: este proyecto usa tu audio subido.');
   const style = getStyle(p.style_id);
   setProject(p.id, { status: 'processing', error: null });
   ctx.stage('analyzing', 1, 'Analizando la continuación');
@@ -464,7 +480,7 @@ async function extend(projectId, { text }, ctx) {
     for (const s of result.scenes) {
       run(`INSERT INTO scenes(id, project_id, idx, narration, visual_description, characters_json, action, location, emotion, shot, camera, lighting, image_prompt, est_duration, updated_at)
            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        uid('scn_'), p.id, offset + s.idx, s.narration, s.visual_description, JSON.stringify(s.characters), s.action, s.location, s.emotion, s.shot, s.camera, s.lighting, s.image_prompt,
+        uid('scn_'), p.id, offset + s.idx, s.narration, s.visual_description, JSON.stringify(s.characters), s.action, s.location, s.emotion, s.shot, s.camera, s.lighting, null,
         estimateSeconds(s.narration, p.narration.speed || 1), now());
     }
     setProject(p.id, { script: p.script.trimEnd() + '\n\n' + text.trim() });

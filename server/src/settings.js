@@ -48,6 +48,7 @@ export const DEFAULTS = {
   comfyui_path: '', // carpeta de ComfyUI portable para arrancarlo automáticamente (vacío = buscar en Documentos)
   pollinations_model: 'flux',
   veo_model: 'veo-3.1-fast-generate-preview',
+  whisper_model: 'base',
   comfyui_preset: 'sdxl_lightning',
   comfyui_checkpoint: '',
   comfyui_steps: '6',

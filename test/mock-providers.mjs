@@ -44,6 +44,16 @@ function makeTone(seconds, freq = 220) {
   return fs.readFileSync(out);
 }
 
+/** Respuesta JSON simulada según lo que pide Vimo (prompts de escenas, títulos o storyboard). */
+function fakeJSON(user, schema) {
+  if (user.includes('[[PROMPTS]]')) {
+    const prompts = [...user.matchAll(/^#(\d+) \| narración: «(.*?)»/gm)].map(m => ({ n: Number(m[1]), image_prompt: `A stick figure scene showing: ${m[2]}` }));
+    return { prompts };
+  }
+  if (schema?.properties?.titles) return { titles: ['Título de prueba 1', 'Título de prueba 2', 'Título de prueba 3'] };
+  return fakeStoryboard(user);
+}
+
 /** "LLM" determinista: agrupa las frases numeradas de dos en dos y construye prompts a partir del texto. */
 function fakeStoryboard(userText) {
   const sentences = [...userText.matchAll(/^\[(\d+)\] (.*)$/gm)].map(m => ({ n: Number(m[1]), text: m[2] }));
@@ -108,7 +118,7 @@ const server = http.createServer(async (req, res) => {
       const user = b.messages[0].content;
       rec.kind = 'llm';
       rec.schema = !!b.output_config?.format;
-      const text = b.output_config?.format ? JSON.stringify(fakeStoryboard(user)) : 'Guion de prueba. Esta es la segunda frase. Y esta es la tercera.';
+      const text = b.output_config?.format ? JSON.stringify(fakeJSON(user, b.output_config.format.schema)) : 'Guion de prueba. Esta es la segunda frase. Y esta es la tercera.';
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       const ev = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify({ type: event, ...data })}\n\n`);
       ev('message_start', { message: { id: 'msg_mock', type: 'message', role: 'assistant', model: b.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } });
@@ -182,7 +192,7 @@ const server = http.createServer(async (req, res) => {
       const b = JSON.parse(body);
       rec.kind = 'llm'; rec.provider = 'gemini'; rec.model = 'gemini-3.8-flash';
       const user = b.contents[0].parts[0].text;
-      const text = b.generationConfig?.responseSchema ? JSON.stringify(fakeStoryboard(user)) : 'Guion de prueba de Gemini.';
+      const text = b.generationConfig?.responseSchema ? JSON.stringify(fakeJSON(user, b.generationConfig.responseSchema)) : 'Guion de prueba de Gemini.';
       return send(200, { candidates: [{ content: { parts: [{ text }] } }] });
     }
     // ---- Ollama (API local) ----
@@ -191,7 +201,7 @@ const server = http.createServer(async (req, res) => {
       const b = JSON.parse(body);
       rec.kind = 'llm'; rec.provider = 'ollama'; rec.model = b.model; rec.schema = typeof b.format === 'object';
       const user = b.messages.find(m => m.role === 'user').content;
-      const content = rec.schema ? JSON.stringify(b.format.properties?.titles ? { titles: ['Título de prueba 1', 'Título de prueba 2', 'Título de prueba 3'] } : fakeStoryboard(user)) : 'Guion de prueba generado localmente. Esta es la segunda frase. Y esta es la tercera.';
+      const content = rec.schema ? JSON.stringify(fakeJSON(user, b.format)) : 'Guion de prueba generado localmente. Esta es la segunda frase. Y esta es la tercera.';
       rec.text = content;
       return send(200, { model: b.model, message: { role: 'assistant', content }, done: true });
     }
@@ -231,7 +241,7 @@ const server = http.createServer(async (req, res) => {
       const b = JSON.parse(body);
       rec.kind = 'llm'; rec.provider = 'groq';
       const user = b.messages.find(m => m.role === 'user').content;
-      const content = b.response_format ? JSON.stringify(fakeStoryboard(user)) : 'Guion de prueba.';
+      const content = b.response_format ? JSON.stringify(fakeJSON(user, null)) : 'Guion de prueba.';
       return send(200, { choices: [{ message: { role: 'assistant', content } }] });
     }
     // ---- Catálogo de voces de Piper (sirve archivos reales de voz descargados por la prueba) ----

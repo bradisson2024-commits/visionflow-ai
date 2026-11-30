@@ -65,7 +65,7 @@ const SCENE_SCHEMA = {
       type: 'array',
       items: {
         type: 'object', additionalProperties: false,
-        required: ['start', 'end', 'visual_description', 'characters', 'action', 'location', 'emotion', 'shot', 'camera', 'lighting', 'image_prompt'],
+        required: ['start', 'end', 'visual_description', 'characters', 'action', 'location', 'emotion', 'shot', 'camera', 'lighting'],
         properties: {
           start: { type: 'integer' },
           end: { type: 'integer' },
@@ -77,7 +77,6 @@ const SCENE_SCHEMA = {
           shot: { type: 'string', enum: ['plano general', 'plano medio', 'primer plano', 'plano detalle', 'plano sobre el hombro', 'contrapicado', 'picado', 'plano cenital', 'plano aéreo'] },
           camera: { type: 'string', enum: ['zoom_in', 'zoom_out', 'pan_left', 'pan_right', 'pan_up', 'pan_down', 'static'] },
           lighting: { type: 'string' },
-          image_prompt: { type: 'string' },
         },
       },
     },
@@ -90,8 +89,8 @@ const SCENE_SCHEMA = {
  * cuotas gratuitas); los personajes detectados en un bloque se pasan a los siguientes
  * para que conserven la misma ficha visual.
  */
-export async function analyzeScript({ title, script, style, savedCharacters = [], language = 'es', signal, onProgress }) {
-  const sentences = splitSentences(script);
+export async function analyzeScript({ title, script, sentences: given, style, savedCharacters = [], language = 'es', signal, onProgress }) {
+  const sentences = given?.length ? given : splitSentences(script);
   if (!sentences.length) throw new Error('El guion está vacío.');
   const provider = getSettings().llm_provider;
   // Bloques pequeños = respuestas cortas y rápidas. En la nube se procesan varios a la vez;
@@ -134,7 +133,8 @@ export async function analyzeScript({ title, script, style, savedCharacters = []
   const scenes = [];
   for (const r of results) {
     for (const c of r.characters) if (!byKey.has(c.key)) byKey.set(c.key, c);
-    for (const sc of r.scenes) scenes.push({ ...sc, idx: scenes.length });
+    const base = chunks[results.indexOf(r)].i;
+    for (const sc of r.scenes) scenes.push({ ...sc, idx: scenes.length, from: sc.from + base, to: sc.to + base });
   }
   const savedKeys = new Set(savedCharacters.map(x => x.key));
   return {
@@ -183,10 +183,10 @@ Recibes el guion dividido en frases numeradas. Tu trabajo:
 1. Entender el tema y la secuencia de acontecimientos.
 2. Agrupar las frases en escenas consecutivas: cada escena es un rango [start, end] de frases (1-indexado, inclusivo). Los rangos deben cubrir TODAS las frases, en orden, sin huecos ni solapes: la primera escena empieza en 1, cada escena empieza en end+1 de la anterior y la última termina en la última frase.
 3. Una escena cambia cuando cambia lo que se debe VER (acción, lugar, momento, idea). Ritmo de video narrado: normalmente 1–2 frases por escena (unos 5–12 segundos de voz); nunca más de 3 frases.
-4. Para cada escena describe lo que se ve, y escribe "image_prompt" EN INGLÉS: una descripción visual concreta y específica de ESA escena (sujeto, acción, lugar, objetos, momento del día, clima, composición y encuadre, expresión facial). La imagen debe representar literalmente lo que dice la narración en ese momento: si habla de alguien caminando por una calle, se ve a esa persona caminando por esa calle; si habla de una habitación, se ve esa habitación; si es triste, la expresión y la atmósfera lo reflejan.
+4. Para cada escena describe en "visual_description" lo que se ve, de forma concreta: sujeto, acción, lugar con sus objetos, momento del día, clima y expresión. Debe representar literalmente lo que dice la narración en ese momento: si habla de alguien caminando por una calle, se ve a esa persona caminando por esa calle; si habla de una habitación, se ve esa habitación; si es triste, la expresión y la atmósfera lo reflejan. (Los prompts de imagen se escriben en una etapa posterior.)
 5. No describas el estilo artístico (se añade aparte) y no pidas texto, letreros legibles ni subtítulos dentro de la imagen.
 6. Cada escena debe ser visualmente distinta de las demás: varía encuadres (plano general, medio, primer plano, detalle, contrapicado…), ángulos y composiciones; no repitas la misma imagen cambiando solo el fondo.
-7. Personajes: identifica a cada personaje recurrente y dale una "key" corta en minúsculas (p. ej. "protagonista", "madre"). Su "description" (EN INGLÉS) es la ficha visual fija que se usará en TODAS sus escenas: género, edad aproximada, complexión, peinado/color de pelo, ropa con colores concretos, accesorios distintivos. Si hay personajes ya creados por el usuario, usa exactamente sus keys y no los dupliques. En cada escena lista en "characters" las keys de los personajes que aparecen. En "image_prompt" refiérete a ellos por su nombre.
+7. Personajes: identifica a cada personaje recurrente y dale una "key" corta en minúsculas (p. ej. "protagonista", "madre"). Su "description" (EN INGLÉS) es la ficha visual fija que se usará en TODAS sus escenas: género, edad aproximada, complexión, peinado/color de pelo, ropa con colores concretos, accesorios distintivos. Si hay personajes ya creados por el usuario, usa exactamente sus keys y no los dupliques. En cada escena lista en "characters" las keys de los personajes que aparecen.
 8. "camera" es el movimiento de cámara sutil para el montaje (zoom_in para tensión o acercamiento emocional, zoom_out para revelar, pan para recorrer un lugar, static para momentos de calma).
 9. Los campos descriptivos (visual_description, action, location, emotion, lighting, summary) en ${LANG_NAMES[language] || language}.`;
 
@@ -242,7 +242,8 @@ function normalize(result, sentences, savedCharacters) {
       shot: s.shot,
       camera: s.camera,
       lighting: s.lighting,
-      image_prompt: s.image_prompt,
+      image_prompt: null,
+      from: s.start - 1, to: s.end - 1, // índices de frase (0-indexados) que cubre la escena
     })),
   };
 }
@@ -315,4 +316,47 @@ export function seedFrom(text) {
   let h = 2166136261;
   for (const ch of String(text)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); }
   return (h >>> 0) % 2147483647;
+}
+
+
+// ---------- Etapa «Generar prompts con IA» ----------
+const PROMPTS_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['prompts'],
+  properties: { prompts: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['n', 'image_prompt'], properties: { n: { type: 'integer' }, image_prompt: { type: 'string' } } } } },
+};
+
+/**
+ * Escribe un prompt visual distinto para cada escena, a partir de su fragmento exacto de
+ * narración y de su ficha (lugar, acción, emoción, encuadre, iluminación, personajes).
+ * scenes: [{ idx, narration, visual_description, action, location, emotion, shot, lighting, characters }]
+ * Devuelve Map idx → image_prompt.
+ */
+export async function generatePrompts({ scenes, style, cast = [], language = 'es', signal, onProgress }) {
+  const provider = getSettings().llm_provider;
+  const parallel = provider === 'ollama' ? 1 : provider === 'groq' ? 2 : 4;
+  const size = 12;
+  const chunks = [];
+  for (let i = 0; i < scenes.length; i += size) chunks.push(scenes.slice(i, i + size));
+  const castText = cast.length ? cast.map(c => `- ${c.key} (${c.name}): ${c.description}`).join('\n') : '(sin personajes recurrentes)';
+  const system = `Eres director de arte de videos narrados ilustrados. Para cada escena escribes "image_prompt" EN INGLÉS: un prompt visual rico y concreto para generar UNA imagen que muestre exactamente lo que dice su narración.
+Cada prompt debe incluir: el personaje (por su nombre, con su ropa/rasgos de la ficha) y QUÉ está haciendo; el lugar con objetos concretos (p. ej. un dormitorio con cama deshecha, mesita, reloj, lámpara encendida, ventana con lluvia; una calle con edificios, farolas, coches); la emoción visible en la cara y el cuerpo; la composición y el encuadre indicado (plano general, medio, primer plano, picado, contrapicado…); la iluminación (hora del día, fuente de luz, sombras, profundidad).
+Varía los encuadres y ángulos entre escenas consecutivas. Nunca pongas al personaje sobre un fondo vacío: siempre un entorno detallado que cuente la historia. No describas el estilo artístico (se añade aparte). Nada de texto, letras ni carteles legibles. 60–110 palabras por prompt.
+Estilo elegido (solo como contexto): ${style.name}.
+Personajes:
+${castText}`;
+  const out = new Map();
+  let next = 0, done = 0;
+  onProgress?.(0, chunks.length);
+  await Promise.all(Array.from({ length: Math.min(parallel, chunks.length) }, async () => {
+    while (next < chunks.length) {
+      const c = chunks[next++];
+      const user = '[[PROMPTS]]\n' + c.map(s => `#${s.idx} | narración: «${s.narration}» | qué se ve: ${s.visual_description || ''} | lugar: ${s.location || ''} | acción: ${s.action || ''} | emoción: ${s.emotion || ''} | encuadre: ${s.shot || ''} | luz: ${s.lighting || ''} | personajes: ${(s.characters || []).join(', ') || 'ninguno'}`).join('\n');
+      const r = await llm({ system, user, schema: PROMPTS_SCHEMA, signal, maxTokens: 16000 });
+      for (const p of r.prompts || []) if (Number.isInteger(p.n) && p.image_prompt) out.set(p.n, String(p.image_prompt).trim());
+      // Si el modelo olvidó alguna escena, se usa su descripción visual para no dejarla vacía.
+      for (const s of c) if (!out.has(s.idx)) out.set(s.idx, `${s.visual_description || s.narration}`);
+      onProgress?.(++done, chunks.length);
+    }
+  }));
+  return out;
 }
