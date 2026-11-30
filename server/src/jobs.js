@@ -3,7 +3,7 @@
 // cambios por Server-Sent Events. Se ejecuta un job a la vez (los pasos internos
 // pueden paralelizar llamadas a la API).
 import { EventEmitter } from 'node:events';
-import { get, run, now, uid } from './db.js';
+import { get, run, now, uid, parseJSON } from './db.js';
 
 export const bus = new EventEmitter();
 bus.setMaxListeners(200);
@@ -51,6 +51,7 @@ export function publicJob(j) {
     id: j.id, project_id: j.project_id, kind: j.kind, status: j.status, stage: j.stage,
     stage_label: j.stage_label || STAGES[j.stage] || j.stage, done: j.done, total: j.total,
     progress: j.progress, message: j.message, error: j.error, created_at: j.created_at, updated_at: j.updated_at,
+    timings: parseJSON(j.timings_json, null),
     log: j.log.split('\n').filter(Boolean).slice(-40),
   };
 }
@@ -79,11 +80,50 @@ export function cancel(jobId) {
   return false;
 }
 
+/**
+ * Cronómetro de producción: mide de verdad cuánto tarda cada etapa (y cada imagen) para poder
+ * comparar velocidades. Las etapas secuenciales se miden con stage(); las que corren en paralelo, con span().
+ */
+function makeClock() {
+  const t0 = Date.now();
+  const spans = [], metrics = {};
+  let cur = null;
+  const at = () => Date.now() - t0;
+  return {
+    stage(name, label) { if (cur) cur.end = at(); cur = { name, label, start: at(), end: null }; spans.push(cur); },
+    span(name, label) { const s = { name, label, start: at(), end: null, parallel: true }; spans.push(s); return () => { s.end = at(); }; },
+    metric(name, ms) { (metrics[name] ||= []).push(Math.round(ms)); },
+    report() {
+      const end = at();
+      if (cur && cur.end == null) cur.end = end;
+      return { total: end, spans: spans.map(s => ({ ...s, end: s.end ?? end })), metrics };
+    },
+  };
+}
+
+/** Resumen legible: duración por etapa (sumando sus tramos) y estadísticas por imagen. */
+export function timingSummary(t) {
+  const by = new Map();
+  for (const s of t.spans) {
+    const k = s.label || STAGES[s.name] || s.name;
+    by.set(k, (by.get(k) || 0) + (s.end - s.start));
+  }
+  const parts = [...by].filter(([, ms]) => ms >= 50).map(([k, ms]) => `${k} ${(ms / 1000).toFixed(1)} s`);
+  const img = t.metrics.image;
+  if (img?.length) parts.push(`por imagen ${(img.reduce((a, b) => a + b, 0) / img.length / 1000).toFixed(1)} s de media (${img.length} imágenes)`);
+  return `Total ${(t.total / 1000).toFixed(1)} s · ${parts.join(' · ')}`;
+}
+
 /** Contexto que recibe cada etapa para informar del progreso REAL. */
 function makeCtx(id, signal) {
+  const clock = makeClock();
   return {
     signal,
+    clock,
+    span: (name, label) => clock.span(name, label),
+    metric: (name, ms) => clock.metric(name, ms),
     stage(stage, total = 0, label) {
+      clock.stage(stage, label || STAGES[stage] || stage);
       run(`UPDATE jobs SET stage=?, stage_label=?, done=0, total=?, progress=0, message=NULL, updated_at=? WHERE id=?`, stage, label || STAGES[stage] || stage, total, now(), id);
       this.log(`▶ ${label || STAGES[stage] || stage}${total ? ` (${total})` : ''}`);
     },
@@ -119,6 +159,9 @@ async function pump() {
     if (!handler) throw new Error('Tipo de tarea desconocido: ' + job.kind);
     const final = await handler(job.projectId, job.payload, ctx);
     const stage = final?.stage || 'done';
+    const t = ctx.clock.report();
+    run('UPDATE jobs SET timings_json = ? WHERE id = ?', JSON.stringify(t), job.id);
+    ctx.log('⏱ ' + timingSummary(t));
     run(`UPDATE jobs SET status='completed', stage=?, stage_label=?, progress=1, updated_at=? WHERE id=?`, stage, STAGES[stage] || stage, now(), job.id);
     ctx.log('✔ ' + (STAGES[stage] || stage));
   } catch (e) {

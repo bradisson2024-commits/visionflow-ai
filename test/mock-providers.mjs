@@ -6,7 +6,8 @@
 // verificar que cada escena recibe su prompt, que se envían las referencias de personaje
 // y que el montaje sincroniza la narración, NO para juzgar la calidad de la IA.
 import http from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -14,6 +15,13 @@ import os from 'node:os';
 const PORT = Number(process.env.MOCK_PORT) || 5291;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vimo-mock-'));
 export const calls = [];
+// LATENCIAS SIMULADAS (solo para medir el rendimiento de Vimo, test/bench.mjs): milisegundos que tarda
+// cada tipo de respuesta y nº máximo de imágenes simultáneas que acepta el «proveedor» (por encima → 429).
+const LAT = { llm: Number(process.env.MOCK_LAT_LLM) || 0, image: Number(process.env.MOCK_LAT_IMAGE) || 0, tts: Number(process.env.MOCK_LAT_TTS) || 0 };
+const IMAGE_MAX = Number(process.env.MOCK_IMAGE_MAX) || 0;
+let imgActive = 0, imgPeak = 0;
+const wait = ms => (ms ? new Promise(r => setTimeout(r, ms)) : null);
+const ffmpegAsync = promisify(execFile);
 const FONT = ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/truetype/freefont/FreeSans.ttf'].find(f => fs.existsSync(f));
 
 function readBody(req) {
@@ -23,14 +31,14 @@ function readBody(req) {
 function esc(s) { return s.replace(/\\/g, '\\\\').replace(/'/g, '’').replace(/:/g, '\\:').replace(/%/g, '\\%').replace(/,/g, '\\,'); }
 
 let imgN = 0;
-function makeImage(prompt, refs, size) {
+async function makeImage(prompt, refs, size) {
   const [w, h] = (size || '1536x1024').split('x').map(Number);
   const scene = (prompt.match(/SCENE: (.*)/) || prompt.match(/CHARACTER REFERENCE SHEET of a single character, ([^:]*)/) || [, 'imagen'])[1].slice(0, 160);
   const lines = scene.match(/.{1,48}(\s|$)/g) || [scene];
   const hue = (imgN++ * 47) % 360;
   const out = path.join(tmp, `img_${imgN}.png`);
   const draws = lines.slice(0, 5).map((l, i) => `drawtext=fontfile=${FONT}:text='${esc(l.trim())}':x=60:y=${120 + i * 70}:fontsize=46:fontcolor=white`).join(',');
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `color=c=0x${hsl(hue)}:s=${w}x${h}`, '-vf',
+  await ffmpegAsync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `color=c=0x${hsl(hue)}:s=${w}x${h}`, '-vf',
     `${draws},drawtext=fontfile=${FONT}:text='MOCK #${imgN} refs=${refs}':x=60:y=h-110:fontsize=40:fontcolor=yellow`, '-frames:v', '1', out]);
   return fs.readFileSync(out);
 }
@@ -38,9 +46,9 @@ function hsl(h) {
   const f = n => { const k = (n + h / 30) % 12; const a = 0.45 * Math.min(0.4, 1 - 0.4); return Math.round(255 * (0.4 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); };
   return f(0) + f(8) + f(4);
 }
-function makeTone(seconds, freq = 220) {
+async function makeTone(seconds, freq = 220) {
   const out = path.join(tmp, `a_${Date.now()}_${Math.random()}.mp3`);
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `sine=f=${freq}:d=${seconds.toFixed(2)}`, '-af', 'volume=0.4', '-c:a', 'libmp3lame', '-b:a', '96k', out]);
+  await ffmpegAsync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `sine=f=${freq}:d=${seconds.toFixed(2)}`, '-af', 'volume=0.4', '-c:a', 'libmp3lame', '-b:a', '96k', out]);
   return fs.readFileSync(out);
 }
 
@@ -153,36 +161,43 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/v1/models') return send(200, { data: [{ id: 'mock' }] });
 
     // ---- OpenAI imágenes ----
+    if (url.pathname === '/v1/images/generations' || url.pathname === '/v1/images/edits') {
+      if (IMAGE_MAX && imgActive >= IMAGE_MAX) { res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '1' }); return res.end(JSON.stringify({ error: { message: 'mock: demasiadas imágenes simultáneas' } })); }
+      imgActive++; imgPeak = Math.max(imgPeak, imgActive);
+      try { await wait(LAT.image); } finally { imgActive--; }
+    }
+    if (url.pathname === '/__image_peak') return send(200, { peak: imgPeak });
     if (url.pathname === '/v1/images/generations') {
       const b = JSON.parse(body);
       rec.kind = 'image'; rec.refs = 0; rec.prompt = b.prompt;
-      return send(200, { data: [{ b64_json: makeImage(b.prompt, 0, b.size).toString('base64') }] });
+      return send(200, { data: [{ b64_json: (await makeImage(b.prompt, 0, b.size)).toString('base64') }] });
     }
     if (url.pathname === '/v1/images/edits') {
       const raw = body.toString('latin1');
       const prompt = (raw.match(/name="prompt"\r\n\r\n([\s\S]*?)\r\n--/) || [, ''])[1];
       const refs = (raw.match(/name="image\[\]"/g) || []).length;
       rec.kind = 'image'; rec.refs = refs; rec.prompt = Buffer.from(prompt, 'latin1').toString('utf8');
-      return send(200, { data: [{ b64_json: makeImage(rec.prompt, refs, '1536x1024').toString('base64') }] });
+      return send(200, { data: [{ b64_json: (await makeImage(rec.prompt, refs, '1536x1024')).toString('base64') }] });
     }
     // ---- OpenAI TTS ----
     if (url.pathname === '/v1/audio/speech') {
+      await wait(LAT.tts);
       const b = JSON.parse(body);
       rec.kind = 'tts'; rec.text = b.input; rec.voice = b.voice;
       const words = b.input.split(/\s+/).length;
-      return send(200, makeTone(Math.max(1, words * 0.38 / (b.speed || 1)), 180 + (b.input.length % 200)), 'audio/mpeg');
+      return send(200, await makeTone(Math.max(1, words * 0.38 / (b.speed || 1)), 180 + (b.input.length % 200)), 'audio/mpeg');
     }
     // ---- ElevenLabs ----
     if (url.pathname === '/v1/voices') return send(200, { voices: [{ voice_id: 'mockvoice1', name: 'Voz de prueba', labels: { gender: 'female', language: 'es' }, preview_url: null }] });
     if (url.pathname === '/v1/music') {
       const b = JSON.parse(body);
       rec.kind = 'music'; rec.ms = b.music_length_ms;
-      return send(200, makeTone(Math.min(30, b.music_length_ms / 1000), 440), 'audio/mpeg');
+      return send(200, await makeTone(Math.min(30, b.music_length_ms / 1000), 440), 'audio/mpeg');
     }
     if (url.pathname.startsWith('/v1/text-to-speech/')) {
       const b = JSON.parse(body);
       rec.kind = 'tts'; rec.text = b.text;
-      return send(200, makeTone(Math.max(1, b.text.split(/\s+/).length * 0.38), 200), 'audio/mpeg');
+      return send(200, await makeTone(Math.max(1, b.text.split(/\s+/).length * 0.38), 200), 'audio/mpeg');
     }
     // ---- Veo (Gemini API, operación de larga duración) ----
     if (/^\/v1beta\/models\/veo[^:]*:predictLongRunning$/.test(url.pathname)) {
@@ -210,6 +225,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/v1beta/models') return send(200, { models: [{ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-3.8-flash-image', supportedGenerationMethods: ['generateContent'] }] });
     if (url.pathname.startsWith('/v1beta/models/gemini-2.5-flash:')) return send(404, { error: { code: 404, message: 'This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements.', status: 'NOT_FOUND' } });
     if (url.pathname.startsWith('/v1beta/models/gemini-3.8-flash:')) {
+      await wait(LAT.llm);
       const b = JSON.parse(body);
       rec.kind = 'llm'; rec.provider = 'gemini'; rec.model = 'gemini-3.8-flash';
       const user = b.contents[0].parts[0].text;

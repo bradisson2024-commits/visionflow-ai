@@ -149,6 +149,7 @@ addColumn('scenes', 'video_error', 'TEXT');
 addColumn('scenes', 't_start', 'REAL'); // inicio de la escena en la narración (s)
 addColumn('scenes', 't_end', 'REAL');
 addColumn('projects', 'timeline_json', 'TEXT'); // frases de la narración con sus tiempos
+addColumn('jobs', 'timings_json', 'TEXT'); // tiempos medidos de cada etapa (cronómetro de producción)
 
 export const now = () => new Date().toISOString();
 export const uid = (p = '') => p + crypto.randomUUID().replace(/-/g, '').slice(0, 16);

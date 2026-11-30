@@ -213,7 +213,9 @@ async function stageImages(p, ctx) {
   ctx.tick(done, scenes.length);
   const errors = await pool(todo, Number(getSettings().image_concurrency) || 3, async s => {
     try {
+      const t0 = Date.now();
       await generateSceneImage(p, s, { signal: ctx.signal, onProgress: msg => ctx.tick(done, scenes.length, `Escena ${s.idx + 1}: ${msg}`) });
+      ctx.metric?.('image', Date.now() - t0);
     } catch (e) {
       run('UPDATE scenes SET image_error = ? WHERE id = ?', e.message, s.id);
       throw e;
