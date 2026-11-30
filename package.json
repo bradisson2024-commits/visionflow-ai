@@ -14,7 +14,8 @@
     "dev:web": "npm --prefix web run dev",
     "test:e2e": "node --disable-warning=ExperimentalWarning test/e2e.mjs",
     "test:free": "node --disable-warning=ExperimentalWarning test/e2e-free.mjs",
-    "test:veo": "node --disable-warning=ExperimentalWarning test/e2e-veo.mjs"
+    "test:veo": "node --disable-warning=ExperimentalWarning test/e2e-veo.mjs",
+    "test:upload": "node --disable-warning=ExperimentalWarning test/e2e-upload.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

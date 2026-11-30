@@ -121,6 +121,7 @@ export function ServicesStatus({ compact }) {
 
 function LocalServices() {
   const { data: piper, setData: setPiper } = useApi('/providers/piper');
+  const { data: whisper, setData: setWhisper } = useApi('/providers/whisper');
   const [busy, run] = useAction();
   return (
     <div className="card section">
@@ -133,6 +134,14 @@ function LocalServices() {
             {!piper?.installed && <button className="btn sm gold" disabled={!!busy} onClick={() => run('piper', async () => setPiper(await api.post('/providers/piper/install')), 'Piper instalado')}>{busy === 'piper' ? <Spinner size={14} /> : <Download />} Instalar Piper (≈ 25 MB)</button>}
           </div>
           <p className="hint" style={{ margin: '4px 0 0' }}>Después descarga voces en español en «Voces» → Piper (cada voz se descarga una sola vez, 20–110 MB).</p>
+        </div>
+        <div>
+          <div className="row"><b>Whisper — transcripción local</b><span className="chip ok">Gratis · sin límites · funciona en CPU</span>
+            {whisper?.installed && whisper?.model_ready ? <span className="chip ok"><Check /> Instalado · modelo {whisper.model}</span> : <span className="chip">No instalado</span>}
+            <div className="spacer" />
+            {!(whisper?.installed && whisper?.model_ready) && <button className="btn sm gold" disabled={!!busy} onClick={() => run('whisper', async () => setWhisper(await api.post('/providers/whisper/install')), 'Whisper instalado')}>{busy === 'whisper' ? <Spinner size={14} /> : <Download />} Instalar Whisper (≈ 150 MB)</button>}
+          </div>
+          <p className="hint" style={{ margin: '4px 0 0' }}>Se usa cuando subes tu propio audio de narración: obtiene el texto y los tiempos de cada frase. Con la voz IA los tiempos salen exactos de la propia síntesis.</p>
         </div>
         <div>
           <div className="row"><b>Pollinations — imágenes en la nube</b><span className="chip gold">Gratis con límites</span><span className="chip ok">Sin instalar nada · rápido</span></div>

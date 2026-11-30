@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Type, Mic, FileText, LayoutGrid, Wand2, Play, ChevronDown, ChevronRight, Users, Music, UserCircle, Film, AlertTriangle, Settings2 } from 'lucide-react';
+import { Type, Mic, FileText, LayoutGrid, Wand2, Play, ChevronDown, ChevronRight, Users, Music, UserCircle, Film, AlertTriangle, Settings2, Upload } from 'lucide-react';
 import { api, useApi, countWords } from '../api.js';
 import { Toggle, Seg, Modal, Spinner, useAction } from '../components/ui.jsx';
 import Catalog from '../components/Catalog.jsx';
@@ -56,8 +56,10 @@ export default function CrearVideo({ projectId, navigate, prefill }) {
   const words = countWords(form.script);
   const minutes = words / 150 / (form.narration.speed || 1);
   const style = styles.find(s => s.id === form.style_id);
-  const voiceMissing = form.narration.enabled && !form.narration.voice_id && form.narration.provider !== 'openai';
-  const canCreate = form.title.trim() && words > 0 && style?.selectable && !voiceMissing && !form.job;
+  const uploadMode = form.narration.enabled && form.narration.mode === 'upload';
+  const voiceMissing = form.narration.enabled && !uploadMode && !form.narration.voice_id && form.narration.provider !== 'openai';
+  const audioMissing = uploadMode && !form.narration.audio_url;
+  const canCreate = form.title.trim() && (words > 0 || (uploadMode && !audioMissing)) && style?.selectable && !voiceMissing && !audioMissing && !form.job;
 
   const save = async () => {
     const body = { title: form.title, script: form.script, style_id: form.style_id, narration: form.narration, music: form.music, options: form.options, character_ids: form.character_ids };
@@ -68,6 +70,14 @@ export default function CrearVideo({ projectId, navigate, prefill }) {
     await api.post(`/projects/${p.id}/${mode === 'storyboard' ? 'storyboard' : 'generate'}`);
     navigate(`/proyecto/${p.id}`);
   });
+  // Subir audio propio: se guarda el proyecto (si es nuevo) y se sube el archivo.
+  const uploadAudio = file => run('audio', async () => {
+    const p = await save();
+    const r = await api.upload(`/projects/${p.id}/audio`, { file });
+    setForm(f => ({ ...f, id: r.id, narration: r.narration }));
+    if (!form.id) window.history.replaceState(null, '', `#/crear/${r.id}`);
+  }, 'Audio subido: Vimo lo transcribirá con Whisper');
+  const removeAudio = () => run('audio', async () => { const r = await api.del(`/projects/${form.id}/audio`); setForm(f => ({ ...f, narration: r.narration })); });
   const saveOnly = () => run('save', async () => { const p = await save(); navigate(`/proyecto/${p.id}`); }, 'Proyecto guardado');
 
   return (
@@ -95,7 +105,27 @@ export default function CrearVideo({ projectId, navigate, prefill }) {
         <h2 className="section-title"><Mic /> Narración
           <span className="right">Voz IA <Toggle on={form.narration.enabled} onChange={v => setN({ enabled: v })} label="Voz IA" /></span>
         </h2>
-        {form.narration.enabled ? (
+        {form.narration.enabled && (
+          <div style={{ marginBottom: 12 }}>
+            <Seg value={form.narration.mode || 'tts'} onChange={v => setN({ mode: v })} options={[{ value: 'tts', label: 'Voz IA (desde el guion)' }, { value: 'upload', label: 'Subir mi audio' }]} />
+          </div>
+        )}
+        {uploadMode ? (
+          <div className="stack">
+            {form.narration.audio_url ? (
+              <div className="row">
+                <audio src={form.narration.audio_url} controls style={{ height: 36 }} />
+                <span className="hint">{form.narration.audio_name || 'Audio subido'} · {form.narration.audio_duration ? `${Math.round(form.narration.audio_duration)} s` : ''}</span>
+                <label className="btn sm"><Upload /> Cambiar<input type="file" accept="audio/*" hidden onChange={e => e.target.files[0] && uploadAudio(e.target.files[0])} /></label>
+                <button className="btn sm danger" disabled={!!busy} onClick={removeAudio}>Quitar</button>
+              </div>
+            ) : (
+              <label className="btn" style={{ alignSelf: 'flex-start' }}>{busy === 'audio' ? <Spinner /> : <Upload />} Subir audio de narración (MP3, WAV, M4A…)
+                <input type="file" accept="audio/*" hidden disabled={!form.title.trim()} onChange={e => e.target.files[0] && uploadAudio(e.target.files[0])} /></label>
+            )}
+            <p className="hint" style={{ margin: 0 }}>{!form.title.trim() ? 'Escribe primero el nombre del video. ' : ''}Vimo transcribe tu audio con <b>Whisper local</b> (gratis) para obtener el texto y los tiempos de cada frase; las escenas se cortan exactamente donde cambia lo que dices. El guion es opcional en este modo.</p>
+          </div>
+        ) : form.narration.enabled ? (
           <div className="grid3">
             <div className="field" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontWeight: 550, fontSize: 13, color: 'var(--ink-2)' }}>Voz</span>

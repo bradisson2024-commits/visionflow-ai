@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import multer from 'multer';
+import { MEDIA_DIR } from '../db.js';
+import { probeDuration } from '../media.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { all, get, run, now, uid, tx, mediaUrl, parseJSON, projectDir } from '../db.js';
@@ -8,14 +11,15 @@ import { listStyles } from '../styles.js';
 import { countWords, estimateSeconds, writeScript, improveScript, suggestTitles } from '../pipeline/analyze.js';
 
 export const projects = Router();
+const audioUpload = multer({ dest: path.join(MEDIA_DIR, 'uploads'), limits: { fileSize: 500 * 1024 * 1024 } });
 
-const DEFAULT_NARRATION = { enabled: true, provider: null, voice_id: null, voice_name: null, speed: 1, stability: 0.5, style: 0, tone: '', language: 'es' };
+const DEFAULT_NARRATION = { enabled: true, mode: 'tts', audio_duration: null, provider: null, voice_id: null, voice_name: null, speed: 1, stability: 0.5, style: 0, tone: '', language: 'es' };
 const DEFAULT_MUSIC = { mode: 'none', mood: 'historia', prompt: '', track_id: null, volume: 0.18 };
 const DEFAULT_OPTIONS = { aspect: '16:9', review_storyboard: false, avatar_id: null, transition: null, camera_motion: null, resolution: null, animate: 'none' };
 
 function sceneOut(s) {
   return {
-    id: s.id, idx: s.idx, narration: s.narration, visual_description: s.visual_description, characters: s.characters,
+    id: s.id, idx: s.idx, narration: s.narration, t_start: s.t_start, t_end: s.t_end, visual_description: s.visual_description, characters: s.characters,
     action: s.action, location: s.location, emotion: s.emotion, shot: s.shot, camera: s.camera, lighting: s.lighting,
     image_prompt: s.image_prompt, est_duration: s.est_duration, duration: s.duration, audio_duration: s.audio_duration,
     image_url: s.image_path && fs.existsSync(s.image_path) ? mediaUrl(s.image_path) : null,
@@ -53,7 +57,8 @@ function projectFull(id) {
   return {
     ...projectSummary(p),
     script: p.script,
-    narration: { ...DEFAULT_NARRATION, ...p.narration },
+    narration: { ...DEFAULT_NARRATION, ...p.narration, audio_path: undefined, audio_url: p.narration.audio_path && fs.existsSync(p.narration.audio_path) ? mediaUrl(p.narration.audio_path) : null },
+    timeline: parseJSON(p.timeline_json, null)?.sentences?.map(t => ({ text: t.text, start: t.start, end: t.end })) || null,
     music: { ...DEFAULT_MUSIC, ...p.music },
     options: { ...DEFAULT_OPTIONS, ...p.options },
     analysis: p.analysis,
@@ -111,6 +116,11 @@ projects.put('/:id', (req, res) => {
     // Un guion o estilo distinto invalida el storyboard/imágenes; una voz distinta invalida la narración.
     if (script !== p.script) run('DELETE FROM scenes WHERE project_id = ?', p.id);
     else if (style !== p.style_id) run('UPDATE scenes SET image_path = NULL WHERE project_id = ?', p.id);
+    if (narration.mode !== p.narration.mode && (narration.mode || 'tts') !== (p.narration.mode || 'tts')) {
+      // Cambiar entre voz IA y audio subido invalida escenas y tiempos.
+      run('DELETE FROM scenes WHERE project_id = ?', p.id);
+      run('UPDATE projects SET timeline_json = NULL WHERE id = ?', p.id);
+    }
     const voiceKeys = ['enabled', 'provider', 'voice_id', 'speed', 'stability', 'style', 'tone', 'language'];
     if (voiceKeys.some(k => JSON.stringify(narration[k]) !== JSON.stringify(p.narration[k]))) {
       run('UPDATE scenes SET audio_path = NULL, audio_duration = NULL WHERE project_id = ?', p.id);
@@ -152,6 +162,34 @@ projects.post('/:id/duplicate', (req, res) => {
     for (const c of all('SELECT * FROM project_characters WHERE project_id = ?', p.id)) run('INSERT INTO project_characters(project_id, character_id, char_key) VALUES(?,?,?)', id, c.character_id, c.char_key);
   });
   res.status(201).json(projectFull(id));
+});
+
+// ---- Audio de narración subido por el usuario ----
+projects.post('/:id/audio', audioUpload.single('file'), async (req, res) => {
+  const p = loadProject(req.params.id);
+  if (activeJob(p.id)) return res.status(409).json({ error: 'Espera a que termine la generación en curso.' });
+  if (!req.file) return res.status(400).json({ error: 'Falta el archivo de audio.' });
+  const ext = (path.extname(req.file.originalname || '').toLowerCase() || '.mp3').replace(/[^.\w]/g, '');
+  const dest = path.join(projectDir(p.id), 'narracion_subida' + ext);
+  fs.renameSync(req.file.path, dest);
+  let d;
+  try { d = await probeDuration(dest); } catch { fs.rmSync(dest, { force: true }); return res.status(400).json({ error: 'El archivo no es un audio válido.' }); }
+  const narration = { ...p.narration, enabled: true, mode: 'upload', audio_path: dest, audio_duration: d, audio_name: req.file.originalname };
+  tx(() => {
+    run('DELETE FROM scenes WHERE project_id = ?', p.id);
+    run(`UPDATE projects SET narration_json = ?, timeline_json = NULL, status = CASE WHEN status IN ('done','outdated') THEN 'outdated' ELSE status END, updated_at = ? WHERE id = ?`, JSON.stringify(narration), now(), p.id);
+  });
+  res.json(projectFull(p.id));
+});
+projects.delete('/:id/audio', (req, res) => {
+  const p = loadProject(req.params.id);
+  if (p.narration.audio_path) fs.rmSync(p.narration.audio_path, { force: true });
+  const narration = { ...p.narration, mode: 'tts', audio_path: null, audio_duration: null, audio_name: null };
+  tx(() => {
+    run('DELETE FROM scenes WHERE project_id = ?', p.id);
+    run('UPDATE projects SET narration_json = ?, timeline_json = NULL, updated_at = ? WHERE id = ?', JSON.stringify(narration), now(), p.id);
+  });
+  res.json(projectFull(p.id));
 });
 
 // ---- Generación ----

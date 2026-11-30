@@ -14,6 +14,7 @@ import { request } from '../providers/http.js';
 import { allStatus, listModels, PROVIDER_INFO } from '../providers/status.js';
 import { installPiper, downloadPiperVoice, piperStatus, VOICES_DIR } from '../providers/piper.js';
 import { COMFY_PRESETS } from '../providers/comfyui.js';
+import { whisperStatus, installWhisper } from '../providers/whisper.js';
 import { FREE_PRESET } from '../settings.js';
 
 const upload = multer({ dest: path.join(MEDIA_DIR, 'uploads'), limits: { fileSize: 200 * 1024 * 1024 } });
@@ -199,6 +200,8 @@ providers.get('/models', async (req, res) => {
   catch (e) { res.json([]); }
 });
 providers.get('/piper', (req, res) => res.json(piperStatus()));
+providers.get('/whisper', (req, res) => res.json(whisperStatus()));
+providers.post('/whisper/install', async (req, res) => res.json(await installWhisper()));
 providers.post('/piper/install', async (req, res) => { await installPiper(); res.json(piperStatus()); });
 providers.post('/piper/voices/:key', async (req, res) => { await downloadPiperVoice(req.params.key); res.json(piperStatus()); });
 /** Importar una voz de Piper descargada a mano (.onnx + .onnx.json). */
