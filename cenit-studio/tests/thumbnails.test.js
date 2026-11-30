@@ -266,3 +266,16 @@ test('si Cénit se cierra a mitad de un análisis, al reiniciar se puede reinten
   await idle();
   assert.equal((await ok('GET', `/api/miniaturas/${l0.id}`, { token: u1.token })).status, 'analizado', 'se puede reintentar');
 });
+
+test('vídeos largos: la narración se reparte en tramos de 2 min y los límites se respetan', async () => {
+  const { audioPlan, framePlan } = await import('../server/modules/thumbnails.js');
+  const p = audioPlan(525, 60);
+  assert.equal(p.full, true);
+  assert.equal(p.windows.length, 5);
+  assert.deepEqual(p.windows.at(-1), [480, 525]);
+  const long = audioPlan(3 * 3600, 60);
+  assert.equal(long.full, false, 'un vídeo de 3 h con límite de 60 min se transcribe por tramos repartidos y se declara');
+  assert.equal(long.windows.length, 30);
+  assert.ok(long.windows.at(-1)[1] <= 3 * 3600 + 1);
+  assert.equal(framePlan(525).n, 35);
+});

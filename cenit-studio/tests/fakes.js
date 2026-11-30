@@ -24,7 +24,7 @@ export async function startFakes() {
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=480x270', '-frames:v', '1', thumbJpg]);
   let base = '';
   const calls = { search: 0, videos: 0, channels: 0, playlistItems: 0, image: 0, tts: 0, veo: 0, text: 0 };
-  let growth = 0;
+  let growth = 0, geminiDelay = 0;
 
   // ------------------------------------------------------------------ YouTube
   const channels = {
@@ -177,6 +177,7 @@ export async function startFakes() {
       if (url.pathname.includes('/operations/')) return send(res, 200, { name: 'op123', done: true, response: { generateVideoResponse: { generatedSamples: [{ video: { uri: `http://127.0.0.1:${server.address().port}/gemini/v1beta/files/veo:download?alt=media` } }] } } });
       if (url.pathname.includes('/files/')) return send(res, 200, fs.readFileSync(mp4), 'video/mp4');
       const m = /models\/([^:]+):generateContent/.exec(url.pathname);
+      if (geminiDelay) await new Promise((r) => setTimeout(r, geminiDelay));
       return gemini(m[1], body, res);
     }
     if (url.pathname.startsWith('/vi/')) return send(res, 200, fs.readFileSync(thumbJpg), 'image/jpeg');
@@ -185,5 +186,5 @@ export async function startFakes() {
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
-  return { server, calls, base, grow: () => { growth++; }, env: { YOUTUBE_API_BASE: `${base}/youtube/v3`, GEMINI_API_BASE: `${base}/gemini/v1beta`, YOUTUBE_API_KEY: 'clave-de-prueba', GEMINI_API_KEY: 'clave-de-prueba', VEO_POLL_MS: '50' } };
+  return { server, calls, base, grow: () => { growth++; }, setGeminiDelay: (ms) => { geminiDelay = ms; }, env: { YOUTUBE_API_BASE: `${base}/youtube/v3`, GEMINI_API_BASE: `${base}/gemini/v1beta`, YOUTUBE_API_KEY: 'clave-de-prueba', GEMINI_API_KEY: 'clave-de-prueba', VEO_POLL_MS: '50' } };
 }

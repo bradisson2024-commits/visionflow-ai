@@ -60,10 +60,10 @@ export async function analyzeUrl(url) {
 }
 
 /** Modo «Desde Audio»: transcripción con marcas de tiempo (Gemini escucha el archivo). */
-export async function transcribeAudio(buffer, mime) {
+export async function transcribeAudio(buffer, mime, { timeout, attempts } = {}) {
   if (buffer.length > 19.5e6) throw new AppError(400, 'El audio supera 19 MB: comprímelo (por ejemplo MP3 a 96 kbps) e inténtalo de nuevo.');
   const r = await gemini.ask({
-    json: true, temperature: 0, audio: { mime, data: buffer.toString('base64') },
+    json: true, temperature: 0, audio: { mime, data: buffer.toString('base64') }, timeout, attempts,
     system: 'Eres un transcriptor exacto. Transcribes literalmente y das tiempos en segundos.',
     prompt: 'Transcribe esta narración por frases. JSON: {"idioma": string, "segmentos": [{"inicio": number, "fin": number, "texto": string}]}. Los tiempos son segundos desde el inicio, crecientes y sin solaparse.',
   });

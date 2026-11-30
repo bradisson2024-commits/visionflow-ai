@@ -27,7 +27,22 @@ export const FORMATS = { mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x
 export const CHUNK_BYTES = 8 * 1024 * 1024;
 export const THUMB_W = 1280, THUMB_H = 720;
 export const YT_MAX_BYTES = 2 * 1024 * 1024; // límite de YouTube para miniaturas personalizadas
-const AUDIO_WINDOW = 600; // tramos de 10 min para transcribir
+const AUDIO_WINDOW = 120; // tramos de 2 min: se transcriben en paralelo y cada respuesta llega en segundos
+const FRAME_WORKERS = 3, AUDIO_WORKERS = 3, GEMINI_TIMEOUT = 150000;
+
+/** Ejecuta `fn` sobre `items` con `n` tareas a la vez; se detiene si `abort.stopped`. */
+async function parallel(items, n, fn, abort) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (next < items.length) {
+      if (abort?.stopped) throw new Cancelled();
+      const k = next++;
+      out[k] = await fn(items[k], k);
+    }
+  }));
+  return out;
+}
 export const EMOTIONS = ['miedo', 'curiosidad', 'sorpresa', 'tristeza', 'indignación', 'esperanza', 'misterio', 'alegría', 'tensión', 'asombro', 'nostalgia', 'humor', 'inspiración'];
 export const PROPOSAL_TYPES = {
   curiosidad: { n: 1, label: 'Máxima curiosidad', goal: 'una pregunta visual que el espectador quiera resolver (sin revelar la respuesta)' },
@@ -209,7 +224,25 @@ function labJob(kind, fn, concurrency = 2) {
       lab: l,
       step: async (v, msg) => { await progress(v, msg); await changed(l, { status: l.status, progress: v, message: msg }); },
       check: async () => { const [r] = await sql`select cancel from thumb_labs where id = ${l.id}`; if (!r || r.cancel) throw new Cancelled(); },
+      abort: { stopped: false },
     };
+    /**
+     * Espera una operación larga (Gemini, FFmpeg…) mostrando el tiempo que lleva y atendiendo «Cancelar» al momento:
+     * cada 3 s actualiza el mensaje y comprueba si el usuario canceló, sin esperar a que la operación termine.
+     */
+    ctx.wait = (promise, v, label) => new Promise((resolve, reject) => {
+      const t0 = Date.now();
+      let settled = false;
+      const finish = (fn, x) => { if (settled) return; settled = true; clearInterval(timer); fn(x); };
+      const timer = setInterval(async () => {
+        try {
+          const [r] = await sql`select cancel from thumb_labs where id = ${l.id}`;
+          if (!r || r.cancel) { ctx.abort.stopped = true; return finish(reject, new Cancelled()); }
+          if (!settled) await ctx.step(typeof v === 'function' ? v() : v, `${typeof label === 'function' ? label() : label} · ${Math.round((Date.now() - t0) / 1000)} s`);
+        } catch { /* el aviso de progreso nunca rompe el trabajo */ }
+      }, 3000);
+      promise.then((x) => finish(resolve, x), (e) => { ctx.abort.stopped = true; finish(reject, e); });
+    });
     try {
       const msg = await fn(job, ctx);
       await changed(l, { status: 'hecho', message: msg });
@@ -281,57 +314,61 @@ async function grab(file, t, out) {
   return detail(await grayPixels(out));
 }
 
-async function extractFrames(l, file, duration, step, check) {
-  const plan = framePlan(duration);
-  const frames = [];
-  for (let i = 0; i < plan.n; i++) {
-    await check();
-    const key = `miniaturas/${l.id}/fotogramas/${String(i + 1).padStart(3, '0')}.jpg`;
-    const out = scratch(key);
-    let t = plan.times[i], d;
-    try { d = await grab(file, t, out); } catch { d = null; }
-    // Fotograma negro, en blanco o en plena transición: se prueba otro instante dentro del mismo tramo.
-    if (!d || d.std < 7) {
-      for (const dt of [-plan.seg / 3, plan.seg / 3]) {
-        const t2 = Math.max(0, Math.min(duration - 0.05, plan.times[i] + dt));
-        const tmp = scratch(`${key}.alt.jpg`);
-        let d2; try { d2 = await grab(file, t2, tmp); } catch { d2 = null; }
-        if (d2 && (!d || d2.std > d.std)) { fs.renameSync(tmp, out); d = d2; t = t2; } else fs.rmSync(tmp, { force: true });
-        if (d && d.std >= 7) break;
-      }
+/** Un fotograma del tramo i; si sale negro, en blanco o en plena transición, prueba otro instante del mismo tramo. */
+async function grabFrame(l, file, duration, plan, i) {
+  const key = `miniaturas/${l.id}/fotogramas/${String(i + 1).padStart(3, '0')}.jpg`;
+  const out = scratch(key);
+  let t = plan.times[i], d;
+  try { d = await grab(file, t, out); } catch { d = null; }
+  if (!d || d.std < 7) {
+    for (const dt of [-plan.seg / 3, plan.seg / 3]) {
+      const t2 = Math.max(0, Math.min(duration - 0.05, plan.times[i] + dt));
+      const tmp = scratch(`${key}.alt.jpg`);
+      let d2; try { d2 = await grab(file, t2, tmp); } catch { d2 = null; }
+      if (d2 && (!d || d2.std > d.std)) { fs.renameSync(tmp, out); d = d2; t = t2; } else fs.rmSync(tmp, { force: true });
+      if (d && d.std >= 7) break;
     }
-    if (!d) continue; // instante ilegible: se omite y queda reflejado en la cobertura
-    await put(key, out, 'image/jpeg');
-    frames.push({ i: frames.length + 1, t: Math.round(t * 10) / 10, key, lowDetail: d.std < 7 });
-    await step(0.04 + (0.36 * (i + 1)) / plan.n, `Fotogramas: ${i + 1} de ${plan.n} (${mmss(t)})`);
   }
+  if (!d) return null; // instante ilegible: se omite y queda reflejado en la cobertura
+  await put(key, out, 'image/jpeg');
+  return { t: Math.round(t * 10) / 10, key, lowDetail: d.std < 7 };
+}
+
+/** Fotogramas repartidos por todo el vídeo, varios a la vez; se devuelven en orden temporal. */
+async function extractFrames(l, file, duration, abort, onDone) {
+  const plan = framePlan(duration);
+  const got = await parallel(plan.times, FRAME_WORKERS, async (_, i) => { const f = await grabFrame(l, file, duration, plan, i); onDone(); return f; }, abort);
+  const frames = got.filter(Boolean).map((f, k) => ({ i: k + 1, ...f }));
   if (!frames.length) throw new AppError(422, 'No se pudo extraer ningún fotograma del vídeo.');
   return { frames, plan };
 }
 
-async function transcribe(l, file, duration, step, check) {
+/** Narración en tramos de 2 min transcritos en paralelo; los tiempos se pasan a la escala del vídeo completo. */
+async function transcribe(l, file, duration, abort, onDone) {
   const plan = audioPlan(duration);
-  const segments = [], done = [], failed = [];
-  for (let k = 0; k < plan.windows.length; k++) {
-    await check();
-    const [a, b] = plan.windows[k];
-    await step(0.42 + (0.33 * k) / plan.windows.length, `Transcribiendo la narración: ${mmss(a)}–${mmss(b)} (${k + 1}/${plan.windows.length})`);
+  const done = [], failed = [];
+  const parts = await parallel(plan.windows, AUDIO_WORKERS, async ([a, b], k) => {
     const out = scratch(`miniaturas/${l.id}/audio/${k}.mp3`);
     try {
-      await ffmpeg(['-ss', String(a), '-t', String(b - a), '-i', file, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '32k', out], { timeout: 600000 });
-    } catch (e) { failed.push({ from: a, to: b, why: 'no se pudo extraer el audio' }); continue; }
-    const ch = await charge(l.owner_id, 'texto.analisis', 1, { thumbLab: l.id, transcribe: [a, b] });
-    try {
-      const t = await transcribeAudio(fs.readFileSync(out), 'audio/mpeg');
-      for (const s of t.segments) if (s.start + a < b + 1) segments.push({ start: Math.round((s.start + a) * 10) / 10, end: Math.round((Math.min(s.end + a, b)) * 10) / 10, text: s.text });
-      done.push([a, b]);
-    } catch (e) {
-      if (e.status === 422) { done.push([a, b]); continue; } // tramo sin voz: analizado, sin narración
-      await ch.refund(e.message);
-      failed.push({ from: a, to: b, why: e.message.slice(0, 200) });
-    } finally { fs.rmSync(out, { force: true }); }
-  }
-  return { segments, done, failed, full: plan.full && !failed.length };
+      try { await ffmpeg(['-ss', String(a), '-t', String(b - a), '-i', file, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '32k', out], { timeout: 300000 }); }
+      catch { failed.push({ from: a, to: b, why: 'no se pudo extraer el audio' }); return []; }
+      if (abort.stopped) throw new Cancelled();
+      const ch = await charge(l.owner_id, 'texto.analisis', 1, { thumbLab: l.id, transcribe: [a, b] });
+      try {
+        const t = await transcribeAudio(fs.readFileSync(out), 'audio/mpeg', { timeout: GEMINI_TIMEOUT, attempts: 2 });
+        done.push([a, b]);
+        return t.segments.filter((s) => s.start + a < b + 1).map((s) => ({ start: Math.round((s.start + a) * 10) / 10, end: Math.round(Math.min(s.end + a, b) * 10) / 10, text: s.text }));
+      } catch (e) {
+        if (e.status === 422) { done.push([a, b]); return []; } // tramo sin voz: analizado, sin narración
+        await ch.refund(e.message);
+        failed.push({ from: a, to: b, why: e.message.slice(0, 200) });
+        return [];
+      }
+    } finally { fs.rmSync(out, { force: true }); onDone(); }
+  }, abort);
+  done.sort((x, y) => x[0] - y[0]);
+  failed.sort((x, y) => x.from - y.from);
+  return { segments: parts.flat().sort((x, y) => x.start - y.start), done, failed, full: plan.full && !failed.length };
 }
 
 const transcriptText = (segs, max = 60000) => {
@@ -393,15 +430,23 @@ export async function requestAnalysis(user, id) {
   return launch(user, l, 'miniatura.analizar', 'analizando');
 }
 
-labJob('miniatura.analizar', async (job, { lab: l, step, check }) => {
+labJob('miniatura.analizar', async (job, { lab: l, step, check, wait, abort }) => {
   const file = await localPath(l.video.key).catch(() => null);
   if (!file || !fs.existsSync(file)) throw new AppError(410, 'El archivo de vídeo ya no está en el servidor: vuelve a subirlo.');
   const D = l.video.duration;
   await step(0.02, `Preparando el análisis de ${mmss(D)} de vídeo…`);
+  await check();
   await remove(`miniaturas/${l.id}/fotogramas`);
-  const { frames, plan } = await extractFrames(l, file, D, step, check);
-  let tr = { segments: [], done: [], failed: [], full: true };
-  if (l.video.hasAudio) tr = await transcribe(l, file, D, step, check);
+  // Fotogramas y narración a la vez (son independientes); el progreso combina ambos.
+  const nf = framePlan(D).n, na = l.video.hasAudio ? audioPlan(D).windows.length : 0;
+  let df = 0, da = 0;
+  const prog = () => 0.03 + 0.72 * (na ? 0.35 * (df / nf) + 0.65 * (da / na) : df / nf);
+  const label = () => `Fotogramas ${df}/${nf}${na ? ` · Narración: ${da}/${na} tramos de 2 min transcritos` : ''}`;
+  const tick = () => step(prog(), label()).catch(() => {});
+  const [{ frames, plan }, tr] = await wait(Promise.all([
+    extractFrames(l, file, D, abort, () => { df++; tick(); }),
+    na ? transcribe(l, file, D, abort, () => { da++; tick(); }) : Promise.resolve({ segments: [], done: [], failed: [], full: true }),
+  ]), prog, label);
   await check();
   const words = tr.segments.reduce((a, s) => a + s.text.split(/\s+/).length, 0);
   const transcribedSec = tr.done.reduce((a, [x, y]) => a + (y - x), 0);
@@ -421,8 +466,8 @@ labJob('miniatura.analizar', async (job, { lab: l, step, check }) => {
   const ch = await charge(l.owner_id, 'texto.analisis', 1, { thumbLab: l.id, report: true });
   let report;
   try {
-    const r = await gemini.ask({
-      json: true, pro: true, temperature: 0.3, timeout: 300000, op: 'miniatura.análisis',
+    const r = await wait(gemini.ask({
+      json: true, pro: true, temperature: 0.3, timeout: 240000, attempts: 2, op: 'miniatura.análisis',
       system: 'Analizas el vídeo del creador para diseñar su miniatura de YouTube. Sólo describes lo que se VE en los fotogramas o se OYE en la transcripción. Nunca inventas escenas, personajes, objetos, acontecimientos ni afirmaciones. Cada momento cita un fotograma real (número) o un tiempo real de la transcripción. Si algo no se puede saber con los fotogramas y la narración, lo dices en «limitaciones». Respondes en español.',
       parts: await frameParts(frames),
       prompt: `Vídeo: «${l.video.filename}» · duración ${mmss(D)} · ${l.video.width}×${l.video.height}.
@@ -442,7 +487,7 @@ Devuelve JSON:
  "texto_recomendado": {"usar": boolean, "frase": frase de 2–5 palabras o null, "alternativas": [string], "por_que": string},
  "busquedas_youtube": [3 búsquedas concretas en el idioma del vídeo para encontrar vídeos de YouTube sobre ESTE mismo tema],
  "limitaciones": [qué no se pudo comprobar]}`,
-    });
+    }), 0.8, 'Comprendiendo el vídeo: tema, historia, emoción y momentos clave');
     report = normalizeReport(r.data, frames, tr.segments, D);
   } catch (e) { await ch.refund(e.message); throw e; }
   if (!report.tema) throw new AppError(502, 'La IA no devolvió un informe utilizable. Vuelve a intentarlo.');
@@ -487,7 +532,7 @@ async function thumbBytes(url) {
   return Buffer.from(await res.arrayBuffer());
 }
 
-labJob('miniatura.investigar', async (job, { lab: l, step, check }) => {
+labJob('miniatura.investigar', async (job, { lab: l, step, check, wait }) => {
   const a = l.analysis;
   const lang = a.idioma || 'es';
   const vertical = l.video.duration <= 180 && l.video.height > l.video.width;
@@ -525,8 +570,8 @@ labJob('miniatura.investigar', async (job, { lab: l, step, check }) => {
   const ch = await charge(l.owner_id, 'texto.analisis', 1, { thumbLab: l.id, research: true });
   let r;
   try {
-    r = (await gemini.ask({
-      json: true, pro: true, temperature: 0.3, timeout: 300000, op: 'miniatura.referencias', parts,
+    r = (await wait(gemini.ask({
+      json: true, pro: true, temperature: 0.3, timeout: 240000, attempts: 2, op: 'miniatura.referencias', parts,
       system: 'Analizas miniaturas de YouTube de vídeos destacados para extraer patrones visuales. Describes sólo lo que se ve en cada miniatura. No afirmas datos que no tienes: el CTR de otros canales NO es público, nunca lo menciones como conocido. Respondes en español.',
       prompt: `VÍDEO DEL CREADOR (FUENTE A): tema «${a.tema}»; idea principal «${a.idea_principal}»; emoción «${a.emocion_principal}»; nicho «${a.nicho || '—'}».
 Arriba hay ${pool.length} vídeos de YouTube encontrados con búsquedas sobre ese tema (${job.payload.queries.map((q) => `«${q}»`).join(', ')}), ordenados por rendimiento público (vistas/día y vistas/suscriptor).
@@ -535,7 +580,7 @@ Devuelve JSON:
  "patrones": [{"id": "P1", "nombre": string, "descripcion": string, "referencias": [k de las miniaturas RELACIONADAS que lo usan], "por_que_funciona": string}],
  "estilos_repetidos": [string], "emociones": [string], "composiciones": [string], "elementos_atencion": [string], "enfoques_creadores": [cómo cuentan visualmente otros creadores este tema], "que_evitar": [string], "resumen": string}
 Un patrón sólo cuenta si aparece en al menos 2 miniaturas relacionadas.`,
-    })).data;
+    }), 0.7, 'Analizando estilos, emociones y composiciones de las miniaturas')).data;
   } catch (e) { await ch.refund(e.message); throw e; }
   const meta = new Map((Array.isArray(r.referencias) ? r.referencias : []).map((x) => [Number(x.k), x]));
   const refs = pool.map((v) => {
@@ -645,7 +690,7 @@ export async function requestProposals(user, id, body = {}) {
   return launch(user, l, 'miniatura.crear', 'creando', { feedback: clean(body.feedback, 600) });
 }
 
-labJob('miniatura.crear', async (job, { lab: l, step, check }) => {
+labJob('miniatura.crear', async (job, { lab: l, step, check, wait, abort }) => {
   const a = l.analysis, R = l.research;
   const chosen = pickFrames(a, l.frames);
   const tt = transcriptText(l.transcript?.segments || [], 20000);
@@ -679,9 +724,9 @@ JSON: {"propuestas": [{"tipo": "curiosidad"|"emocion"|"patron", "titulo": string
     let tries = 0, problems = [];
     for (;;) {
       await check();
-      const r = await gemini.ask({ json: true, pro: true, temperature: 0.8, timeout: 300000, op: 'miniatura.propuestas', parts,
+      const r = await wait(gemini.ask({ json: true, pro: true, temperature: 0.8, timeout: 240000, attempts: 2, op: 'miniatura.propuestas', parts,
         system: 'Eres director creativo de miniaturas de YouTube. Diseñas miniaturas originales que representan fielmente el vídeo real del creador y aprovechan los patrones visuales que funcionan en su nicho, sin copiar ninguna miniatura. Respondes en español (salvo el prompt de imagen, en inglés).',
-        prompt: problems.length ? `${base}\n\nTu respuesta anterior tenía estos problemas, corrígelos: ${problems.join('; ')}.` : base });
+        prompt: problems.length ? `${base}\n\nTu respuesta anterior tenía estos problemas, corrígelos: ${problems.join('; ')}.` : base }), 0.1 + tries * 0.05, 'Diseñando tres conceptos a partir de tu vídeo y de YouTube');
       v = validateProposals(r.data?.propuestas, chosen, R.patterns, l.video.duration);
       problems = v.problems;
       if (!problems.length) break;
@@ -689,13 +734,15 @@ JSON: {"propuestas": [{"tipo": "curiosidad"|"emocion"|"patron", "titulo": string
       await step(0.1 + tries * 0.05, 'Corrigiendo las propuestas para que se basen en tu vídeo y sean distintas…');
     }
   } catch (e) { await ch.refund(e.message); throw e; }
-  const proposals = [];
-  for (const p of v.proposals) {
-    await check();
-    await step(0.3 + (0.6 * (p.n - 1)) / 3, `Generando la imagen de la propuesta ${p.n} (${p.label})…`);
+  // Las tres imágenes se generan a la vez.
+  await check();
+  let ready = 0;
+  const imgLabel = () => `Generando las imágenes de las 3 propuestas (${ready}/3 listas)`;
+  const proposals = await wait(parallel(v.proposals, 3, async (p) => {
     const img = await renderProposalImage({ ...l, analysis: a }, p);
-    proposals.push({ ...p, image: img, frameRefs: p.represents.frames.map((k) => l.frames.find((f) => f.i === k)).filter(Boolean), patternRefs: p.patterns.map((id) => R.patterns.find((x) => x.id === id)).filter(Boolean) });
-  }
+    ready++;
+    return { ...p, image: img, frameRefs: p.represents.frames.map((k) => l.frames.find((f) => f.i === k)).filter(Boolean), patternRefs: p.patterns.map((id) => R.patterns.find((x) => x.id === id)).filter(Boolean) };
+  }, abort), () => 0.3 + 0.2 * ready, imgLabel);
   await check();
   await sql`update thumb_labs set proposals = ${sql.json(proposals)}, selected = null, final = null, status = 'listo', error = null, updated_at = now() where id = ${l.id}`;
   const fallback = proposals.filter((p) => p.image.source !== 'ia').length;
