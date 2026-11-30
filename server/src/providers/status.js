@@ -124,6 +124,14 @@ export async function listModels(provider) {
   const s = getSettings();
   if (provider === 'ollama') return ((await json('Ollama', `${s.ollama_url.replace(/\/$/, '')}/api/tags`, {}, { retries: 0, timeoutMs: 5000 })).models || []).map(m => m.name);
   if (provider === 'comfyui') return listCheckpoints();
+  if (provider === 'pollinations') {
+    // Modelos de imagen disponibles con la clave gratuita (excluye los «solo de pago»), del más barato al más caro.
+    const r = await json('Pollinations', `${BASE_URLS.pollinations}/image/models`, {}, { retries: 0, timeoutMs: 15000 });
+    return (Array.isArray(r) ? r : [])
+      .filter(m => (m.category === 'image' || (m.output_modalities || []).includes('image')) && !m.paid_only)
+      .sort((a, b) => Number(a.pricing?.completionImageTokens || 0) - Number(b.pricing?.completionImageTokens || 0))
+      .map(m => m.aliases?.[0] || m.name);
+  }
   if (provider === 'gemini' || provider === 'gemini-image') {
     const r = await json('Gemini', `${BASE_URLS.gemini}/v1beta/models?pageSize=200`, { headers: { 'x-goog-api-key': getKey('gemini') || '' } }, { retries: 0, timeoutMs: 10000 });
     const img = provider === 'gemini-image';

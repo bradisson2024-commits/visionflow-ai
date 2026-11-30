@@ -217,7 +217,7 @@ const FIELDS = [
   ]],
   ['Imágenes', [
     ['image_provider', 'Proveedor', [['pollinations', 'Pollinations (nube, FLUX) — gratis con límites'], ['comfyui', 'ComfyUI (local)' + FREE], ['openai', 'OpenAI (gpt-image-1) — de pago'], ['gemini', 'Nano Banana (Gemini) — ≈0,04 US$/imagen, requiere facturación'], ['replicate', 'Replicate (FLUX) — de pago']]],
-    ['pollinations_model', 'Modelo de Pollinations (con clave)', [['flux', 'FLUX schnell (rápido)'], ['zimage', 'Z-Image Turbo (más nítido)']], v => v.image_provider === 'pollinations'],
+    ['pollinations_model', 'Modelo de Pollinations (con clave): flux, z-image, microsoft/mai-image-2.7, black-forest-labs/flux.1.1-pro…', 'models:pollinations', v => v.image_provider === 'pollinations'],
     ['comfyui_url', 'Dirección de ComfyUI', null, v => v.image_provider === 'comfyui'],
     ['comfyui_path', 'Carpeta de ComfyUI portable (para arrancarlo solo; vacío = Documentos)', null, v => v.image_provider === 'comfyui'],
     ['comfyui_checkpoint', 'Modelo (checkpoint) — vacío = el primero', 'models:comfyui', v => v.image_provider === 'comfyui'],
