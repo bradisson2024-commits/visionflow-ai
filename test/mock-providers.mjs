@@ -285,8 +285,12 @@ const server = http.createServer(async (req, res) => {
       }
       if (!j.file) {
         const [w, h] = (j.size || '1344x768').split('x');
-        j.file = `vimo_${id}.png`;
-        fs.writeFileSync(path.join(tmp, j.file), makeImage('SCENE: ' + j.prompt.split(', ').slice(1, 3).join(', '), 0, `${w}x${h}`));
+        j.making ||= (async () => {
+          const buf = await makeImage('SCENE: ' + j.prompt.split(', ').slice(1, 3).join(', '), 0, `${w}x${h}`);
+          fs.writeFileSync(path.join(tmp, `vimo_${id}.png`), buf);
+          j.file = `vimo_${id}.png`;
+        })();
+        await j.making;
       }
       return send(200, { [id]: { status: { status_str: 'success', completed: true, messages: [] }, outputs: { 9: { images: [{ filename: j.file, subfolder: '', type: 'output' }] } } } });
     }

@@ -100,6 +100,7 @@ async function comfyuiProvider({ prompt, compact, negative, refs, aspect, seed, 
 // de una en una para respetar los límites del servicio gratuito.
 const POLL_SIZE = { '16:9': [1280, 720], '9:16': [720, 1280], '1:1': [1024, 1024] };
 let pollChain = Promise.resolve();
+let pollLastStart = 0;
 async function pollinationsImage({ prompt, compact, aspect, seed, signal, onProgress }) {
   const s = getSettings();
   const key = getKey('pollinations');
@@ -120,7 +121,6 @@ async function pollinationsImage({ prompt, compact, aspect, seed, signal, onProg
         const type = res.headers.get('content-type') || '';
         const buf = Buffer.from(await res.arrayBuffer());
         if (!type.startsWith('image/') || buf.length < 2000) throw new ProviderError('Pollinations', 0, 'no devolvió una imagen: ' + buf.toString('utf8', 0, 200));
-        if (!key) await new Promise(r => setTimeout(r, 46_000)); // sin clave: máximo 1 imagen cada 45 s (límite del servicio)
         return buf;
       } catch (e) {
         if (signal?.aborted) throw e;
@@ -136,7 +136,18 @@ async function pollinationsImage({ prompt, compact, aspect, seed, signal, onProg
     }
   };
   if (key) return run(); // con clave: varias imágenes a la vez (según «Imágenes en paralelo»)
-  const next = pollChain.then(run, run); // sin clave: de una en una
+  // Sin clave: de una en una y como mucho 1 cada 45 s (límite del servicio). El intervalo se cuenta desde el INICIO
+  // de la petición anterior: el tiempo que tarda en generarse ya cuenta, y tras la última imagen no se espera nada.
+  const paced = async () => {
+    const wait = pollLastStart + 46_000 - Date.now();
+    if (wait > 0) {
+      onProgress?.(`Pollinations sin clave: siguiente imagen en ${Math.ceil(wait / 1000)} s (límite del servicio; con clave gratuita no hay esta espera)…`);
+      await new Promise((res, rej) => { const t = setTimeout(res, wait); signal?.addEventListener('abort', () => { clearTimeout(t); rej(signal.reason || new Error('Cancelado')); }, { once: true }); });
+    }
+    pollLastStart = Date.now();
+    return run();
+  };
+  const next = pollChain.then(paced, paced);
   pollChain = next.catch(() => {});
   return next;
 }
@@ -147,12 +158,21 @@ const PROVIDERS = { openai: openaiImage, gemini: geminiImage, replicate: replica
  * Genera una imagen y la guarda en outPath. Devuelve outPath.
  * compact/negative/seed solo los usan los motores de difusión locales (ComfyUI).
  */
+/** Cuántas imágenes se pueden pedir a la vez al proveedor actual (respetando sus límites reales). */
+export function imageConcurrency() {
+  const s = getSettings();
+  if (s.image_provider === 'comfyui') return 1; // una GPU local procesa una imagen cada vez: más peticiones solo hacen cola
+  if (s.image_provider === 'pollinations' && !getKey('pollinations')) return 1; // sin clave: 1 cada 45 s
+  return Math.max(1, Number(s.image_concurrency) || 3);
+}
+
 export async function generateImage({ prompt, compact, negative, seed, refs = [], aspect = '16:9', outPath, signal, onProgress }) {
   const provider = getSettings().image_provider;
   const fn = PROVIDERS[provider];
   if (!fn) throw new Error('Proveedor de imágenes no válido: ' + provider);
   const buf = await fn({ prompt, compact, negative, seed, refs: refs.filter(p => p && fs.existsSync(p)), aspect, signal, onProgress });
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  fs.writeFileSync(outPath, buf);
+  fs.writeFileSync(outPath + '.part', buf);
+  fs.renameSync(outPath + '.part', outPath);
   return outPath;
 }

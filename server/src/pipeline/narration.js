@@ -52,7 +52,9 @@ export async function stageVoice(p, ctx, scenes) {
   const all = groups.flatMap(g => g.sentences.map(text => ({ text, group: g })));
   ctx.stage('voice', all.length, 'Sintetizando voz');
   const provider = p.narration.provider || getSettings().tts_provider;
-  const parallel = provider === 'piper' || provider === 'kokoro' ? 2 : 3;
+  // Voces locales (Piper/Kokoro) usan la CPU: 2 a la vez. En la nube, OpenAI admite muchas peticiones simultáneas;
+  // ElevenLabs limita la concurrencia según el plan (3 cubre los planes de pago básicos).
+  const parallel = provider === 'piper' || provider === 'kokoro' ? 2 : provider === 'openai' ? 6 : 3;
   const results = new Array(all.length);
   let next = 0, done = 0;
   await Promise.all(Array.from({ length: Math.min(parallel, all.length) }, async () => {
@@ -141,7 +143,12 @@ export async function assembleSceneAudio(p, scenes, ctx) {
   fs.mkdirSync(dir, { recursive: true });
   ctx.stage('montage', scenes.length, 'Ensamblando narración por escena');
   let done = 0;
-  for (const sc of scenes) {
+  const silence = path.join(sentDir(p), `silence_${GAP}.wav`);
+  if (mode !== 'upload' && !fs.existsSync(silence)) await runFfmpeg(['-y', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono', '-t', String(GAP), '-c:a', 'pcm_s16le', silence]);
+  // Cada escena es independiente: varias a la vez (unir WAV ya sintetizados es muy rápido).
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(4, scenes.length) }, async () => { while (next < scenes.length) {
+    const sc = scenes[next++];
     ctx.throwIfAborted();
     const out = path.join(dir, `scene_${String(sc.idx).padStart(4, '0')}.wav`);
     if (mode === 'upload') {
@@ -152,8 +159,6 @@ export async function assembleSceneAudio(p, scenes, ctx) {
     } else {
       const parts = [];
       for (const text of splitSentences(sc.narration)) parts.push((await sentenceAudio(p, text, { signal: ctx.signal })).path);
-      const silence = path.join(sentDir(p), `silence_${GAP}.wav`);
-      if (!fs.existsSync(silence)) await runFfmpeg(['-y', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono', '-t', String(GAP), '-c:a', 'pcm_s16le', silence]);
       const list = out + '.txt';
       fs.writeFileSync(list, parts.flatMap((f, i) => [f, ...(i < parts.length - 1 ? [silence] : [])]).map(f => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n') + '\n');
       await runFfmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', out], { signal: ctx.signal });
@@ -162,7 +167,7 @@ export async function assembleSceneAudio(p, scenes, ctx) {
     const d = await probeDuration(out);
     run('UPDATE scenes SET audio_path = ?, audio_duration = ?, updated_at = ? WHERE id = ?', out, d, now(), sc.id);
     ctx.tick(++done, scenes.length, `Narración de la escena ${done} lista`);
-  }
+  } }));
 }
 
 /** Borra la caché de voz de una escena (para regenerar su narración). */

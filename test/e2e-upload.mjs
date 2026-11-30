@@ -65,8 +65,11 @@ try {
   while (Date.now() - t0 < 180000) { await new Promise(r => setTimeout(r, 1000)); pr = await call('GET', `/projects/${p.id}`); if (!pr.job && ['done', 'failed'].includes(pr.status)) break; }
   check('Video terminado a partir del audio subido', pr.status === 'done', pr.error || '');
   const log = pr.last_job.log.join('\n');
-  check('Etapas en orden: transcripción → escenas → prompts → imágenes → ensamblado → render',
-    ['Transcribiendo audio', 'Dividiendo en escenas', 'Generando prompts', 'Generando imágenes', 'Ensamblando narración', 'Renderizando'].every((k, i, a) => log.indexOf(k) >= 0 && (i === 0 || log.indexOf(k) > log.indexOf(a[i - 1]))));
+  // Motor en paralelo: se comprueban las dependencias reales (lo que necesita datos de otra etapa empieza después de ella).
+  const at = k => log.indexOf(k);
+  check('Dependencias respetadas: transcripción → escenas → prompts; imágenes y narración por escena terminan antes del render',
+    at('✓ Transcribiendo audio') >= 0 && at('✓ Transcribiendo audio') < at('▶ Dividiendo en escenas') && at('✓ Dividiendo en escenas') < at('▶ Generando prompts')
+    && at('✓ Generando imágenes') >= 0 && at('✓ Ensamblando narración') >= 0 && at('▶ Renderizando') > at('✓ Generando imágenes') && at('▶ Renderizando') > at('✓ Ensamblando narración'));
   check('Texto obtenido de la transcripción (guion = lo que se dice)', pr.script.replace(/\s+/g, ' ') === SENT.map(s => s.text).join(' '));
   check('Frases con tiempos de la transcripción', pr.timeline.length === 4 && Math.abs(pr.timeline[1].start - segs[1].start) < 0.35 && Math.abs(pr.timeline[2].start - segs[2].start) < 0.01, pr.timeline.map(x => `${x.start.toFixed(2)}–${x.end.toFixed(2)}`).join(', '));
   check('Cada escena empieza donde empieza su frase en el audio', pr.scenes.every(s => s.t_start != null) && Math.abs(pr.scenes[1].t_start - segs[2].start) < 0.01, pr.scenes.map(s => s.t_start.toFixed(2)).join(', '));

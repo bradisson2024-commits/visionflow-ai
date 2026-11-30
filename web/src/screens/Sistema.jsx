@@ -275,7 +275,8 @@ const FIELDS = [
     ['gemini_image_model', 'Modelo Nano Banana', 'models:gemini-image', v => v.image_provider === 'gemini'],
     ['replicate_model', 'Modelo Replicate (sin referencia)', null, v => v.image_provider === 'replicate'],
     ['replicate_ref_model', 'Modelo Replicate (con referencia)', null, v => v.image_provider === 'replicate'],
-    ['image_concurrency', 'Imágenes en paralelo', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['6', '6']]],
+    ['image_concurrency', 'Imágenes en paralelo (máximo que acepta tu proveedor; si responde «demasiadas peticiones», Vimo baja solo)', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['6', '6'], ['8', '8']]],
+    ['parallel_videos', 'Videos que se producen a la vez (comparten el límite de imágenes en paralelo)', [['1', '1'], ['2', '2'], ['3', '3']]],
   ]],
   ['Voz', [
     ['tts_provider', 'Proveedor por defecto', [['piper', 'Piper (local)' + FREE], ['kokoro', 'Kokoro (local)' + FREE], ['elevenlabs', 'ElevenLabs — plan gratis limitado / de pago'], ['openai', 'OpenAI TTS — de pago']]],

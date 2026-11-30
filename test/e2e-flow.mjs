@@ -52,7 +52,14 @@ try {
   check('Video completo generado', pr.status === 'done', pr.error || `${Math.round((Date.now() - t0) / 1000)} s`);
   const log = pr.last_job.log.join('\n');
   const order = ['Sintetizando voz', 'Transcribiendo audio', 'Dividiendo en escenas', 'Generando prompts', 'Generando imágenes', 'Generando animación', 'Ensamblando narración', 'Renderizando'];
-  check('Las 8 etapas se ejecutaron en el orden del flujo', order.every((k, i) => log.indexOf(k) >= 0 && (i === 0 || log.indexOf(k) > log.indexOf(order[i - 1]))), order.map(k => log.indexOf(k) >= 0 ? '✓' : '✗').join(''));
+  const at = k => log.indexOf(k);
+  check('Las 8 etapas se ejecutaron', order.every(k => at('✓ ' + k) >= 0), order.map(k => at('✓ ' + k) >= 0 ? '✓' : '✗').join(''));
+  // Motor en paralelo: voz y escenas a la vez; cada etapa empieza en cuanto tiene sus datos (dependencias reales).
+  check('Dependencias respetadas: voz ∥ escenas → prompts → imágenes → animación; voz → narración por escena; todo → render',
+    at('▶ Dividiendo en escenas') < at('✓ Sintetizando voz') // las escenas no esperan a la voz
+    && at('✓ Dividiendo en escenas') < at('▶ Generando prompts') && at('▶ Generando imágenes') < at('▶ Generando animación')
+    && at('✓ Sintetizando voz') < at('▶ Ensamblando narración')
+    && ['✓ Generando imágenes', '✓ Generando animación', '✓ Ensamblando narración'].every(k => at('▶ Renderizando') > at(k)));
   // 1→2: la línea de tiempo son las frases sintetizadas, con tiempos crecientes.
   const tl = pr.timeline;
   check('1→2 Voz sintetizada frase a frase con tiempos exactos', tl.length === 6 && tl.every((s, i) => s.end > s.start && (i === 0 || s.start > tl[i - 1].end)), `${tl.length} frases, ${tl.at(-1).end.toFixed(1)} s`);

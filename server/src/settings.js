@@ -25,6 +25,7 @@ export const DEFAULTS = {
   replicate_model: 'black-forest-labs/flux-1.1-pro',
   replicate_ref_model: 'black-forest-labs/flux-kontext-pro',
   image_concurrency: '3',
+  parallel_videos: '2', // videos que se producen a la vez (comparten los mismos límites de proveedores)
   tts_provider: 'piper',
   elevenlabs_tts_model: 'eleven_multilingual_v2',
   openai_tts_model: 'gpt-4o-mini-tts',

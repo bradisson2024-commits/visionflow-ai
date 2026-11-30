@@ -89,7 +89,7 @@ const SCENE_SCHEMA = {
  * cuotas gratuitas); los personajes detectados en un bloque se pasan a los siguientes
  * para que conserven la misma ficha visual.
  */
-export async function analyzeScript({ title, script, sentences: given, style, savedCharacters = [], language = 'es', signal, onProgress }) {
+export async function analyzeScript({ title, script, sentences: given, style, savedCharacters = [], language = 'es', signal, onProgress, onCast }) {
   const sentences = given?.length ? given : splitSentences(script);
   if (!sentences.length) throw new Error('El guion está vacío.');
   const provider = getSettings().llm_provider;
@@ -113,6 +113,8 @@ export async function analyzeScript({ title, script, sentences: given, style, sa
   //    para que todos los bloques usen la MISMA ficha visual (consistencia).
   const cast = await castPass({ title, script, savedCharacters, language, signal });
   onProgress?.(++done, total);
+  // El reparto se conoce antes que las escenas: el motor puede empezar ya las imágenes de referencia de los personajes.
+  await onCast?.(cast);
 
   // 2) Escenas: los bloques se analizan en paralelo con ese reparto.
   const results = new Array(chunks.length);
@@ -331,10 +333,12 @@ const PROMPTS_SCHEMA = {
  * scenes: [{ idx, narration, visual_description, action, location, emotion, shot, lighting, characters }]
  * Devuelve Map idx → image_prompt.
  */
-export async function generatePrompts({ scenes, style, cast = [], language = 'es', signal, onProgress }) {
+export async function generatePrompts({ scenes, style, cast = [], language = 'es', signal, onProgress, onChunk }) {
   const provider = getSettings().llm_provider;
   const parallel = provider === 'ollama' ? 1 : provider === 'groq' ? 2 : 4;
-  const size = 12;
+  // Bloques equilibrados: todas las llamadas salen a la vez (una sola «ola») y cada bloque se entrega en cuanto
+  // llega (onChunk), para que sus imágenes empiecen sin esperar a los demás. Entre 4 y 12 escenas por bloque.
+  const size = Math.max(4, Math.min(12, Math.ceil(scenes.length / parallel)));
   const chunks = [];
   for (let i = 0; i < scenes.length; i += size) chunks.push(scenes.slice(i, i + size));
   const castText = cast.length ? cast.map(c => `- ${c.key} (${c.name}): ${c.description}`).join('\n') : '(sin personajes recurrentes)';
@@ -355,6 +359,7 @@ ${castText}`;
       for (const p of r.prompts || []) if (Number.isInteger(p.n) && p.image_prompt) out.set(p.n, String(p.image_prompt).trim());
       // Si el modelo olvidó alguna escena, se usa su descripción visual para no dejarla vacía.
       for (const s of c) if (!out.has(s.idx)) out.set(s.idx, `${s.visual_description || s.narration}`);
+      await onChunk?.(new Map(c.map(s => [s.idx, out.get(s.idx)])));
       onProgress?.(++done, chunks.length);
     }
   }));

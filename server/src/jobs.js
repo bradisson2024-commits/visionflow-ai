@@ -1,9 +1,10 @@
 // Gestor de tareas largas. Cada generación es un "job" persistido en la base de datos
 // con su etapa, contador real (hechos/total) y registro. Los clientes reciben los
-// cambios por Server-Sent Events. Se ejecuta un job a la vez (los pasos internos
-// pueden paralelizar llamadas a la API).
+// cambios por Server-Sent Events. Se producen varios videos a la vez («Videos en paralelo», 2 por defecto):
+// todos comparten los mismos trabajadores de proveedores y CPU (pipeline/limiter.js), que se reparten por turnos.
 import { EventEmitter } from 'node:events';
 import { get, run, now, uid, parseJSON } from './db.js';
+import { getSettings } from './settings.js';
 
 export const bus = new EventEmitter();
 bus.setMaxListeners(200);
@@ -27,7 +28,8 @@ export const STAGES = {
 
 const queue = [];
 const controllers = new Map();
-let running = null;
+const running = new Set();
+const maxParallel = () => Math.max(1, Math.min(4, Number(getSettings().parallel_videos) || 2));
 const handlers = {};
 
 export function registerHandler(kind, fn) { handlers[kind] = fn; }
@@ -132,6 +134,12 @@ function makeCtx(id, signal) {
       run(`UPDATE jobs SET done=?, total=?, progress=?, message=COALESCE(?, message), updated_at=? WHERE id=?`, done, total, p, message ?? null, now(), id);
       emit(id);
     },
+    /** Progreso de un motor en paralelo: muestra la etapa principal sin reiniciar el cronómetro ni el registro. */
+    show(stage, label, done, total, message) {
+      const p = total ? Math.min(1, done / total) : 0;
+      run(`UPDATE jobs SET stage=?, stage_label=?, done=?, total=?, progress=?, message=COALESCE(?, message), updated_at=? WHERE id=?`, stage, label || STAGES[stage] || stage, done, total, p, message ?? null, now(), id);
+      emit(id);
+    },
     fraction(f, message) {
       run(`UPDATE jobs SET progress=?, message=COALESCE(?, message), updated_at=? WHERE id=?`, Math.max(0, Math.min(1, f)), message ?? null, now(), id);
       emit(id);
@@ -146,9 +154,13 @@ function makeCtx(id, signal) {
 }
 
 async function pump() {
-  if (running || !queue.length) return;
-  const job = queue.shift();
-  running = job;
+  while (running.size < maxParallel() && queue.length) runJob(queue.shift());
+  // Los que siguen en cola saben su posición.
+  queue.forEach((q, i) => { run(`UPDATE jobs SET message=?, updated_at=? WHERE id=?`, `En cola: empieza cuando termine ${i === 0 ? 'otro video' : `uno de los ${i + 1} videos anteriores`}`, now(), q.id); emit(q.id); });
+}
+
+async function runJob(job) {
+  running.add(job);
   const ctrl = new AbortController();
   controllers.set(job.id, ctrl);
   run(`UPDATE jobs SET status='running', updated_at=? WHERE id=?`, now(), job.id);
@@ -172,7 +184,7 @@ async function pump() {
     ctx.log((canceled ? '■ Cancelado: ' : '✖ Error: ') + e.message);
   } finally {
     controllers.delete(job.id);
-    running = null;
+    running.delete(job);
     emit(job.id);
     bus.emit('project', job.projectId);
     setImmediate(pump);

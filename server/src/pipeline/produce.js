@@ -9,13 +9,14 @@ import { getSettings, isPaidVoice } from '../settings.js';
 import { getStyle, styleBlock } from '../styles.js';
 import { analyzeScript, buildScenePrompt, buildCompactPrompt, seedFrom, estimateSeconds, generatePrompts, splitSentences } from './analyze.js';
 import { stageVoice, stageTranscribe, assembleSceneAudio, clearSceneVoice } from './narration.js';
-import { generateImage } from '../providers/image.js';
+import { generateImage, imageConcurrency } from '../providers/image.js';
 import { generateMusicTrack, MUSIC_MOODS } from '../providers/audio.js';
 import { probeDuration } from '../media.js';
 import { animateImage } from '../providers/veo.js';
 import { animateLocal } from '../providers/comfyvideo.js';
-import { renderVideo, makeThumbnail } from './render.js';
-import { registerHandler } from '../jobs.js';
+import { renderVideo, makeThumbnail, ensureSceneClip, frameSize, mixAudioTrack } from './render.js';
+import { registerHandler, bus, STAGES } from '../jobs.js';
+import { LIMITS, eachLimited } from './limiter.js';
 import { checkProvider, PROVIDER_INFO } from '../providers/status.js';
 
 /**
@@ -38,13 +39,14 @@ async function preflight(p, ctx, { analysis, images, voice, music }) {
   if (images && p.options?.animate && p.options.animate !== 'none') checks.push(['video', s.animation_provider || 'comfyui', 'Animación']);
   checks.push(['render', 'ffmpeg', 'Montaje']);
   const problems = [];
-  for (const [kind, provider, label] of checks) {
+  // Todas las comprobaciones a la vez (antes, una detrás de otra).
+  await Promise.all(checks.map(async ([kind, provider, label]) => {
     if (kind === 'image' && provider === 'comfyui') ctx.log('Comprobando ComfyUI (se arranca automáticamente si hace falta)…');
     const r = await checkProvider(kind, provider, { wait: true });
     const name = PROVIDER_INFO[kind]?.[provider]?.label || provider;
     if (r.ready) ctx.log(`✓ ${label}: ${name} — ${r.message}`);
     else problems.push(`${label} (${name}): ${r.message}.${r.fix ? ' ' + r.fix : ''}`);
-  }
+  }));
   if (problems.length) throw new Error('Faltan servicios por conectar → ' + problems.join(' · '));
 }
 
@@ -76,52 +78,51 @@ function setProject(id, fields) {
   run(`UPDATE projects SET ${keys.map(k => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...keys.map(k => fields[k]), now(), id);
 }
 
-async function pool(items, limit, fn, signal) {
-  let i = 0;
-  const errors = [];
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (i < items.length) {
-      if (signal?.aborted) return;
-      const item = items[i++];
-      try { await fn(item); } catch (e) { if (signal?.aborted) return; errors.push({ item, error: e }); }
-    }
-  });
-  await Promise.all(workers);
-  if (signal?.aborted) throw signal.reason || new Error('Cancelado');
-  return errors;
-}
-
 // ---------- Etapas ----------
 
-async function stageScenes(p, ctx) {
-  const style = getStyle(p.style_id);
-  ctx.stage('scenes', 1, 'Dividiendo en escenas');
+/** Guarda en la biblioteca de Personajes los personajes nuevos detectados (para reutilizarlos y crear su referencia). */
+function saveNewCharacters(p, characters) {
   const cast = projectCast(p.id, p.style_id);
-  const saved = [...cast.values()].map(c => ({ key: c.char_key, name: c.name, description: c.description, role: c.role }));
-  // Frases con tiempos (de la voz o de la transcripción); si aún no hay voz, las del guion.
-  const timeline = p.narration.enabled ? parseJSON(p.timeline_json, null)?.sentences || null : null;
-  const sentences = timeline?.length ? timeline.map(t => t.text) : splitSentences(p.script);
-  let total = 1;
-  const result = await analyzeScript({
-    title: p.title, script: p.script, sentences, style, savedCharacters: saved, language: p.narration.language || getSettings().language, signal: ctx.signal,
-    onProgress: (d, t) => { if (t !== total) { total = t; ctx.stage('scenes', t, 'Dividiendo en escenas'); } ctx.tick(d, t, d < t ? (t > 1 ? `Partes de la historia analizadas: ${d} de ${t}` : 'La IA está leyendo la narración…') : 'Escenas definidas'); },
-  });
-  const speed = p.narration.speed || 1;
+  let added = 0;
   tx(() => {
-    run('DELETE FROM scenes WHERE project_id = ?', p.id);
-    // Personajes nuevos detectados → se guardan en la biblioteca de Personajes para reutilizarlos.
-    for (const c of result.characters) {
+    for (const c of characters) {
       if (c.saved || cast.has(c.key)) continue;
       const cid = uid('chr_');
       run('INSERT INTO characters(id, name, description, role, origin_project_id, created_at, updated_at) VALUES(?,?,?,?,?,?,?)', cid, c.name, c.description, c.role, p.id, now(), now());
       run('INSERT INTO project_characters(project_id, character_id, char_key) VALUES(?,?,?)', p.id, cid, c.key);
+      cast.set(c.key, { char_key: c.key }); added++;
     }
+  });
+  return added;
+}
+
+async function stageScenes(p, ctx, { onCast } = {}) {
+  const style = getStyle(p.style_id);
+  ctx.stage('scenes', 1, 'Dividiendo en escenas');
+  const cast = projectCast(p.id, p.style_id);
+  const saved = [...cast.values()].map(c => ({ key: c.char_key, name: c.name, description: c.description, role: c.role }));
+  // Audio subido: frases y tiempos de la transcripción. Voz IA: las frases del guion (las mismas que sintetiza la voz,
+  // que ahora se genera A LA VEZ que este análisis); sus tiempos se aplican en cuanto la voz termina (applyTimeline).
+  const upload = p.narration.enabled && p.narration.mode === 'upload';
+  const timeline = upload ? parseJSON(p.timeline_json, null)?.sentences || null : null;
+  const sentences = timeline?.length ? timeline.map(t => t.text) : splitSentences(p.script);
+  let total = 1;
+  const result = await analyzeScript({
+    title: p.title, script: p.script, sentences, style, savedCharacters: saved, language: p.narration.language || getSettings().language, signal: ctx.signal,
+    onCast: async list => { saveNewCharacters(p, list.map(c => ({ ...c, saved: saved.some(x => x.key === c.key) }))); await onCast?.(); },
+    onProgress: (d, t) => { if (t !== total) { total = t; ctx.stage('scenes', t, 'Dividiendo en escenas'); } ctx.tick(d, t, d < t ? (t > 1 ? `Partes de la historia analizadas: ${d} de ${t}` : 'La IA está leyendo la narración…') : 'Escenas definidas'); },
+  });
+  const speed = p.narration.speed || 1;
+  // Personajes nuevos detectados → se guardan en la biblioteca de Personajes para reutilizarlos.
+  saveNewCharacters(p, result.characters);
+  tx(() => {
+    run('DELETE FROM scenes WHERE project_id = ?', p.id);
     for (const s of result.scenes) {
       const tStart = timeline?.[s.from]?.start ?? null, tEnd = timeline?.[s.to]?.end ?? null;
-      run(`INSERT INTO scenes(id, project_id, idx, narration, visual_description, characters_json, action, location, emotion, shot, camera, lighting, image_prompt, est_duration, t_start, t_end, updated_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      run(`INSERT INTO scenes(id, project_id, idx, narration, visual_description, characters_json, action, location, emotion, shot, camera, lighting, image_prompt, est_duration, t_start, t_end, sent_from, sent_to, updated_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         uid('scn_'), p.id, s.idx, s.narration, s.visual_description, JSON.stringify(s.characters), s.action, s.location, s.emotion, s.shot, s.camera, s.lighting, null,
-        tStart != null && tEnd != null ? tEnd - tStart : estimateSeconds(s.narration, speed), tStart, tEnd, now());
+        tStart != null && tEnd != null ? tEnd - tStart : estimateSeconds(s.narration, speed), tStart, tEnd, s.from, s.to, now());
     }
   });
   setProject(p.id, { analysis_json: JSON.stringify({ summary: result.summary, analyzed_at: now(), style_id: p.style_id }) });
@@ -130,17 +131,24 @@ async function stageScenes(p, ctx) {
 }
 
 /** Etapa 4: un prompt visual distinto para cada escena, escrito a partir de su fragmento de narración. */
-async function stagePrompts(p, ctx) {
+async function stagePrompts(p, ctx, onReady) {
   const scenes = loadScenes(p.id);
   const todo = scenes.filter(s => !s.image_prompt);
   ctx.stage('prompts', Math.max(1, todo.length), 'Generando prompts con IA');
   if (!todo.length) { ctx.tick(1, 1, 'Prompts ya generados'); return; }
   const cast = [...projectCast(p.id, p.style_id).values()].map(c => ({ key: c.char_key, name: c.name, description: c.description }));
-  const prompts = await generatePrompts({
+  const byIdx = new Map(todo.map(s => [s.idx, s]));
+  let written = 0;
+  await generatePrompts({
     scenes: todo, style: getStyle(p.style_id), cast, language: p.narration.language || getSettings().language, signal: ctx.signal,
-    onProgress: (d, t) => ctx.tick(Math.min(todo.length, Math.round((d / t) * todo.length)), todo.length, `Prompts escritos: ${Math.min(todo.length, Math.round((d / t) * todo.length))} de ${todo.length}`),
+    // Cada bloque se guarda en cuanto llega y sus escenas pasan ya a generar imagen.
+    onChunk: chunk => {
+      tx(() => { for (const [idx, prompt] of chunk) run('UPDATE scenes SET image_prompt = ?, updated_at = ? WHERE id = ?', prompt, now(), byIdx.get(idx).id); });
+      written += chunk.size;
+      ctx.tick(written, todo.length, `Prompts escritos: ${written} de ${todo.length}`);
+      for (const [idx, prompt] of chunk) onReady?.({ ...byIdx.get(idx), image_prompt: prompt });
+    },
   });
-  tx(() => { for (const s of todo) run('UPDATE scenes SET image_prompt = ?, updated_at = ? WHERE id = ?', prompts.get(s.idx), now(), s.id); });
   ctx.log(`Prompts generados para ${todo.length} escenas.`);
 }
 
@@ -180,7 +188,7 @@ async function stageCharacters(p, ctx) {
   const missing = [...cast.values()].filter(c => used.has(c.char_key) && !(c.ref && fs.existsSync(c.ref)));
   ctx.stage('characters', missing.length);
   let done = 0;
-  const errors = await pool(missing, Number(getSettings().image_concurrency) || 3, async c => {
+  const errors = await eachLimited(missing, imageConcurrency(), async c => {
     await generateCharacterRef(c, style, ctx);
     ctx.tick(++done, missing.length, `Referencia de ${c.name}`);
     ctx.log(`Referencia de personaje creada: ${c.name}`);
@@ -205,28 +213,6 @@ export async function generateSceneImage(p, scene, { signal, onProgress } = {}) 
   return out;
 }
 
-async function stageImages(p, ctx) {
-  const scenes = loadScenes(p.id);
-  const todo = scenes.filter(s => !(s.image_path && fs.existsSync(s.image_path)));
-  ctx.stage('images', scenes.length);
-  let done = scenes.length - todo.length;
-  ctx.tick(done, scenes.length);
-  const errors = await pool(todo, Number(getSettings().image_concurrency) || 3, async s => {
-    try {
-      const t0 = Date.now();
-      await generateSceneImage(p, s, { signal: ctx.signal, onProgress: msg => ctx.tick(done, scenes.length, `Escena ${s.idx + 1}: ${msg}`) });
-      ctx.metric?.('image', Date.now() - t0);
-    } catch (e) {
-      run('UPDATE scenes SET image_error = ? WHERE id = ?', e.message, s.id);
-      throw e;
-    }
-    ctx.tick(++done, scenes.length, `Imagen ${done}/${scenes.length}`);
-  }, ctx.signal);
-  if (errors.length) {
-    throw new Error(`${errors.length} imagen(es) no se pudieron generar (escena ${errors.map(e => e.item.idx + 1).join(', ')}): ${errors[0].error.message}`);
-  }
-}
-
 // ---------- Animación de escenas con Veo (opcional, de pago) ----------
 const CAMERA_EN = { zoom_in: 'slow push-in camera move', zoom_out: 'slow pull-back camera move', pan_left: 'slow pan to the left', pan_right: 'slow pan to the right', pan_up: 'slow tilt up', pan_down: 'slow tilt down', static: 'static camera' };
 
@@ -246,28 +232,6 @@ export async function generateSceneVideo(p, scene, { signal, onProgress } = {}) 
     : await animateLocal({ image: scene.image_path, prompt, aspect: p.options.aspect || '16:9', outPath: out, seed: (seedFrom(p.id) + scene.idx) % 2147483647, signal, onProgress });
   run('UPDATE scenes SET video_path = ?, video_error = NULL, updated_at = ? WHERE id = ?', file, now(), scene.id);
   return file;
-}
-
-async function stageAnimate(p, ctx) {
-  const all = loadScenes(p.id);
-  const targets = scenesToAnimate(p, all);
-  if (!targets.length) return;
-  const todo = targets.filter(sc => !(sc.video_path && fs.existsSync(sc.video_path)));
-  const provider = getSettings().animation_provider || 'comfyui';
-  ctx.stage('animating', targets.length, `Generando animación (${provider === 'veo' ? 'Veo' : 'LTX-Video local'})`);
-  let done = targets.length - todo.length;
-  ctx.tick(done, targets.length);
-  for (const sc of todo) { // de una en una: es costoso y tiene límites de uso
-    ctx.throwIfAborted();
-    try {
-      await generateSceneVideo(p, sc, { signal: ctx.signal, onProgress: m => ctx.tick(done, targets.length, `Escena ${sc.idx + 1}: ${m}`) });
-    } catch (e) {
-      run('UPDATE scenes SET video_error = ? WHERE id = ?', e.message, sc.id);
-      throw e;
-    }
-    ctx.tick(++done, targets.length, `Escena ${sc.idx + 1} animada`);
-    ctx.log(`Escena ${sc.idx + 1} animada (${provider === 'veo' ? 'Veo' : 'LTX-Video en ComfyUI'}).`);
-  }
 }
 
 function sceneDurations(p) {
@@ -321,15 +285,17 @@ async function stageRender(p, ctx, scenes, musicPath) {
   const out = path.join(dir, 'video.mp4');
   const tmp = path.join(dir, 'video.tmp.mp4');
   let rendering = false;
+  const ro = renderOpts(p);
   const res = await renderVideo({
     workDir: dir,
-    scenes: scenes.map(sc => ({ image: sc.image_path, video: scenesToAnimate(p, [sc]).length && sc.video_path && fs.existsSync(sc.video_path) ? sc.video_path : null, audio: p.narration.enabled ? sc.audio_path : null, duration: sc.duration, camera: sc.camera })),
+    owner: p.id,
+    scenes: scenes.map(sc => sceneForRender(p, sc)),
     outPath: tmp,
     aspect: p.options.aspect || '16:9',
     resolution: p.options.resolution || s.resolution,
-    fps: Number(s.fps) || 30,
-    transition: p.options.transition || s.transition,
-    motion: (p.options.camera_motion ?? s.camera_motion) !== 'off',
+    fps: ro.fps,
+    transition: ro.transition,
+    motion: ro.motion,
     music: musicPath,
     musicVolume: Number(p.music.volume ?? s.music_volume),
     ducking: s.music_ducking !== 'off',
@@ -350,6 +316,109 @@ async function stageRender(p, ctx, scenes, musicPath) {
 
 // ---------- Tareas ----------
 
+// ---------- Motor de producción en paralelo ----------
+//
+// Antes: voz → escenas → prompts → personajes → TODAS las imágenes → narración → música → TODOS los clips → render.
+// Ahora cada trabajo empieza en cuanto tiene los datos que necesita (dependencias reales):
+//   · La voz y la división en escenas se hacen A LA VEZ (ambas parten de las mismas frases del guion).
+//   · Los prompts llegan por bloques; cada escena pasa a generar su imagen en cuanto tiene su prompt.
+//   · Las referencias de personaje se generan a la vez que los prompts; una escena solo espera a SUS personajes.
+//   · Las imágenes se reparten entre los trabajadores del proveedor: al terminar una, empieza la siguiente.
+//   · Cuando la voz está lista: narración por escena, duraciones y música, mientras siguen las imágenes.
+//   · Cada escena con imagen y duración se convierte YA en su clip (FFmpeg), en paralelo con las imágenes pendientes.
+//   · Al final solo queda unir clips y mezclar el audio.
+const TRACKS = [
+  ['voice', 'Voz'], ['transcribe', 'Tiempos'], ['scenes', 'Escenas'], ['prompts', 'Prompts'], ['characters', 'Personajes'],
+  ['images', 'Imágenes'], ['animating', 'Animación'], ['montage', 'Narración por escena'], ['music', 'Música'], ['clips', 'Clips'], ['render', 'Render'],
+];
+const UI_STAGE = { clips: 'montage', characters: 'images' }; // etapa de la interfaz (8 pasos) que representa cada pista
+
+/** Progreso de varias pistas a la vez, resumido en la etapa principal + un mensaje con todas las pistas. */
+function makeBoard(ctx) {
+  const tracks = new Map();
+  let timer = null, closed = false;
+  const label = n => TRACKS.find(t => t[0] === n)?.[1] || n;
+  const names = {};
+  const get = (n, title) => {
+    let t = tracks.get(n);
+    if (!t) {
+      const full = title || names[n] || STAGES[n] || label(n);
+      t = { name: n, title: full, total: 0, done: 0, msg: null, finished: false, t0: Date.now(), end: ctx.span(n, full) };
+      tracks.set(n, t);
+      ctx.log(`▶ ${full}`);
+    }
+    return t;
+  };
+  const flush = () => {
+    clearTimeout(timer); timer = null;
+    if (closed) return;
+    const list = TRACKS.map(([n]) => tracks.get(n)).filter(Boolean);
+    if (!list.length) return;
+    const cur = list.find(t => !t.finished) || list.at(-1);
+    const parts = list.filter(t => t.total || t.finished).map(t => `${label(t.name)} ${t.finished ? '✓' : `${t.done}/${t.total}`}`);
+    const stage = UI_STAGE[cur.name] || cur.name;
+    ctx.show(stage, STAGES[stage] || label(cur.name), cur.done, cur.total, [cur.msg, parts.join(' · ')].filter(Boolean).join(' — '));
+  };
+  const schedule = () => { if (!timer && !closed) timer = setTimeout(flush, 250); };
+  return {
+    start(n, total, msg) { const t = get(n); if (total != null) t.total = total; if (msg) t.msg = msg; schedule(); return t; },
+    add(n, k = 1, msg) { const t = get(n); t.done += k; if (msg) t.msg = msg; schedule(); },
+    finish(n, msg) {
+      const t = get(n);
+      if (t.finished) return;
+      t.finished = true; t.done = Math.max(t.done, t.total); if (msg) t.msg = msg; t.end();
+      ctx.log(`✓ ${t.title} (${((Date.now() - t.t0) / 1000).toFixed(1)} s)`);
+      schedule();
+    },
+    /** Título de una pista antes de que empiece (p. ej. «Generando animación (Veo)»). */
+    name(n, title) { names[n] = title; },
+    flush,
+    close() { flush(); closed = true; clearTimeout(timer); },
+    /** ctx para las etapas existentes (stageVoice, stageScenes…): su progreso va a su propia pista. */
+    ctxFor(n) {
+      return {
+        signal: ctx.signal, log: l => ctx.log(l), throwIfAborted: () => ctx.throwIfAborted(), metric: ctx.metric, span: ctx.span,
+        stage: (_s, total, msg) => { const t = get(n, msg); t.total = total || t.total; t.done = 0; if (msg) t.msg = msg; schedule(); },
+        tick: (done, total, msg) => { const t = get(n); t.done = done; t.total = total; if (msg) t.msg = msg; schedule(); },
+        fraction: (f, msg) => { const t = get(n); t.total = 100; t.done = Math.round(f * 100); if (msg) t.msg = msg; schedule(); },
+      };
+    },
+  };
+}
+
+/** Opciones de render: las mismas para los clips adelantados y para el render final (si no, la caché no serviría). */
+function renderOpts(p) {
+  const s = getSettings();
+  const [W, H] = frameSize(p.options.aspect || '16:9', p.options.resolution || s.resolution);
+  return { W, H, fps: Number(s.fps) || 30, transition: p.options.transition || s.transition, motion: (p.options.camera_motion ?? s.camera_motion) !== 'off' };
+}
+
+function sceneForRender(p, sc) {
+  return {
+    image: sc.image_path,
+    video: scenesToAnimate(p, [sc]).length && sc.video_path && fs.existsSync(sc.video_path) ? sc.video_path : null,
+    audio: p.narration.enabled ? sc.audio_path : null,
+    duration: sc.duration, camera: sc.camera,
+  };
+}
+
+/** Voz IA: cuando termina la síntesis, cada escena recibe el inicio/fin exactos de sus frases. */
+function applyTimeline(projectId) {
+  const tl = parseJSON(loadProject(projectId).timeline_json, null)?.sentences;
+  if (!tl?.length) return;
+  tx(() => {
+    for (const s of loadScenes(projectId)) {
+      const a = tl[s.sent_from], b = tl[s.sent_to];
+      if (s.sent_from == null || s.sent_to == null || !a || !b) continue;
+      run('UPDATE scenes SET t_start = ?, t_end = ?, est_duration = ? WHERE id = ?', a.start, b.end, b.end - a.start, s.id);
+    }
+  });
+}
+
+const hasImage = s => !!(s.image_path && fs.existsSync(s.image_path));
+/** Promesa «observada»: si falla, no tumba el proceso mientras otra parte la espera más tarde. */
+const settle = pr => { pr.catch(() => {}); return pr; };
+
 /** Crear video completo. payload.reanalyze fuerza un nuevo análisis del guion. */
 async function produce(projectId, payload, ctx) {
   let p = loadProject(projectId);
@@ -358,42 +427,173 @@ async function produce(projectId, payload, ctx) {
   getStyle(p.style_id);
   setProject(p.id, { status: 'processing', error: null });
 
-  let haveScenes = loadScenes(p.id).length > 0;
+  const haveScenes = loadScenes(p.id).length > 0;
+  const needScenes = !!payload.reanalyze || !haveScenes;
   const reviewFirst = p.options.review_storyboard && !payload.approved;
-  await preflight(p, ctx, { analysis: payload.reanalyze || !haveScenes || loadScenes(p.id).some(s => !s.image_prompt), images: !reviewFirst, voice: true, music: !reviewFirst });
+  const endPre = ctx.span('preflight', 'Comprobando servicios');
+  await preflight(p, ctx, { analysis: needScenes || loadScenes(p.id).some(s => !s.image_prompt), images: !reviewFirst, voice: true, music: !reviewFirst });
+  endPre();
+  LIMITS.images.setMax(imageConcurrency());
+  LIMITS.animation.setMax((getSettings().animation_provider || 'comfyui') === 'veo' ? 2 : 1);
 
-  // 1–2. Voz y tiempos (o audio subido + transcripción).
-  if (p.narration.enabled) {
-    if (!upload) await stageVoice(p, ctx, haveScenes && !payload.reanalyze ? loadScenes(p.id) : null);
+  const sig = ctx.signal;
+  const board = makeBoard(ctx);
+  const inflight = [];
+  const launch = pr => { const x = settle(pr); inflight.push(x); return x; };
+  try {
+    // 1. Audio subido: primero la transcripción (las escenas se cortan con sus tiempos).
+    if (upload && needScenes) {
+      await stageTranscribe(p, board.ctxFor('transcribe'));
+      board.finish('transcribe');
+      p = loadProject(projectId);
+    }
+    // 2. Voz IA y división en escenas A LA VEZ.
+    const voiceP = launch(p.narration.enabled && !upload ? (async () => {
+      await stageVoice(p, board.ctxFor('voice'), needScenes ? null : loadScenes(p.id));
+      board.finish('voice');
+      await stageTranscribe(loadProject(projectId), board.ctxFor('transcribe')); // voz IA: tiempos exactos de la síntesis (instantáneo)
+      board.finish('transcribe');
+    })() : Promise.resolve());
+    // Referencias de personaje (si el generador las usa): empiezan en cuanto se conoce el reparto, que en guiones
+    // largos llega antes que las escenas; una escena solo espera a las referencias de SUS personajes.
+    const refs = new Map();
+    const usesRefs = imageProviderUsesRefs();
+    const startRefs = onlyUsed => {
+      if (!usesRefs) return;
+      const style = getStyle(p.style_id);
+      const used = onlyUsed ? new Set(loadScenes(projectId).flatMap(s => s.characters)) : null;
+      const missing = [...projectCast(p.id, p.style_id).values()].filter(c => !refs.has(c.char_key) && (!used || used.has(c.char_key)) && !(c.ref && fs.existsSync(c.ref)));
+      if (!missing.length) return;
+      board.start('characters', (board.start('characters').total || 0) + missing.length);
+      for (const c of missing) {
+        refs.set(c.char_key, launch(LIMITS.images.run(p.id, async () => {
+          await generateCharacterRef(c, style, { signal: sig });
+          board.add('characters', 1, `Referencia de ${c.name}`);
+          ctx.log(`Referencia de personaje creada: ${c.name}`);
+        }, sig)));
+      }
+    };
+    const scenesP = launch((async () => {
+      if (needScenes) await stageScenes(p, board.ctxFor('scenes'), { onCast: () => startRefs(false) });
+      board.finish('scenes');
+    })());
+    await scenesP;
     p = loadProject(projectId);
-    if (!upload || !haveScenes || payload.reanalyze) await stageTranscribe(p, ctx);
+    const scenes = loadScenes(p.id);
+    if (!scenes.length) throw new Error('El análisis no devolvió escenas.');
+    if (usesRefs) { startRefs(true); launch(Promise.all(refs.values()).then(() => board.finish('characters'))); }
+    else ctx.log('Este generador no usa imágenes de referencia: la consistencia se mantiene con la misma ficha visual y semilla en cada escena (más rápido).');
+
+    // 3. Narración por escena, duraciones y música: en cuanto la voz está lista (mientras siguen las imágenes).
+    const audioP = launch((async () => {
+      await voiceP;
+      if (p.narration.enabled && !upload) applyTimeline(projectId);
+      const pp = loadProject(projectId);
+      if (pp.narration.enabled) await assembleSceneAudio(pp, loadScenes(projectId), board.ctxFor('montage'));
+      board.finish('montage');
+      return sceneDurations(pp);
+    })());
+    const musicP = reviewFirst ? null : launch((async () => {
+      const ds = await audioP;
+      const pp = loadProject(projectId);
+      const path_ = await stageMusic(pp, board.ctxFor('music'), ds.reduce((a, s) => a + s.duration, 0));
+      board.finish('music');
+      // La mezcla final de audio (narración + música) no necesita las imágenes: se deja hecha ya.
+      const endMix = ctx.span('audiomix', 'Mezcla de audio');
+      await mixAudioTrack({ workDir: projectDir(projectId), scenes: ds.map(sc => sceneForRender(pp, sc)), music: path_, musicVolume: Number(pp.music.volume ?? getSettings().music_volume), ducking: getSettings().music_ducking !== 'off', signal: sig, owner: projectId });
+      endMix();
+      return path_;
+    })());
+
+    // 5–6. Por escena: imagen → (animación) → clip. Cada escena avanza por su cuenta.
+    const toAnimate = new Set(scenesToAnimate(p, scenes).map(s => s.id));
+    const ro = renderOpts(p);
+    const workDir = projectDir(p.id);
+    const animName = (getSettings().animation_provider || 'comfyui') === 'veo' ? 'Veo' : 'LTX-Video en ComfyUI';
+    board.name('animating', `Generando animación (${animName === 'Veo' ? 'Veo' : 'LTX-Video local'})`);
+    board.name('clips', 'Preparando clips de escena');
+    if (!reviewFirst) {
+      board.start('images', scenes.length);
+      board.add('images', scenes.filter(hasImage).length);
+      if (toAnimate.size) board.start('animating', toAnimate.size);
+      board.start('clips', scenes.length);
+    }
+    const started = new Set(), sceneTasks = [];
+    const fresh = id => loadScenes(projectId).find(x => x.id === id);
+    const sceneFlow = async s => {
+      try {
+        if (!hasImage(s)) {
+          await Promise.all(s.characters.map(k => refs.get(k)).filter(Boolean));
+          await LIMITS.images.run(p.id, async () => {
+            const t0 = Date.now();
+            try { await generateSceneImage(p, s, { signal: sig, onProgress: m => board.start('images', null, `Escena ${s.idx + 1}: ${m}`) }); }
+            catch (e) { run('UPDATE scenes SET image_error = ? WHERE id = ?', e.message, s.id); throw e; }
+            ctx.metric('image', Date.now() - t0);
+          }, sig);
+          board.add('images', 1, `Imagen de la escena ${s.idx + 1} lista`);
+          bus.emit('project', p.id); // la imagen se muestra en cuanto está lista
+        }
+        if (toAnimate.has(s.id)) {
+          const sc = fresh(s.id);
+          if (!(sc.video_path && fs.existsSync(sc.video_path))) {
+            await LIMITS.animation.run(p.id, async () => {
+              try { await generateSceneVideo(p, sc, { signal: sig, onProgress: m => board.start('animating', null, `Escena ${s.idx + 1}: ${m}`) }); }
+              catch (e) { run('UPDATE scenes SET video_error = ? WHERE id = ?', e.message, s.id); throw e; }
+            }, sig);
+            ctx.log(`Escena ${s.idx + 1} animada (${animName}).`);
+          }
+          board.add('animating', 1, `Escena ${s.idx + 1} animada`);
+        }
+        // Clip de la escena en cuanto se conoce su duración (voz).
+        const ordered = await audioP;
+        const pos = ordered.findIndex(x => x.id === s.id);
+        const sc = { ...fresh(s.id), duration: ordered[pos].duration };
+        await LIMITS.cpu.run(p.id, () => ensureSceneClip({ scene: sceneForRender(p, sc), index: pos, workDir, ...ro, signal: sig }), sig);
+        board.add('clips', 1);
+      } catch (e) { e.sceneIdx = s.idx; throw e; }
+    };
+    const go = s => { if (reviewFirst || started.has(s.id)) return; started.add(s.id); sceneTasks.push(launch(sceneFlow(s))); };
+    for (const s of scenes) if (s.image_prompt) go(s);
+    const promptsP = launch((async () => {
+      await stagePrompts(p, board.ctxFor('prompts'), go);
+      board.finish('prompts');
+    })());
+
+    if (reviewFirst) {
+      await promptsP;
+      await Promise.all(refs.values());
+      await voiceP;
+      board.close();
+      setProject(p.id, { status: 'storyboard' });
+      ctx.stage('storyboard', 0);
+      return { stage: 'storyboard' };
+    }
+
+    await promptsP;
+    for (const s of loadScenes(projectId)) go(s); // por si alguna escena ya tenía prompt pero no se había lanzado
+    const results = await Promise.allSettled(sceneTasks);
+    ctx.throwIfAborted();
+    const failed = results.filter(r => r.status === 'rejected').map(r => r.reason);
+    await audioP;
+    const musicPath = await musicP;
+    if (failed.length) {
+      const idxs = failed.map(e => e.sceneIdx).filter(i => i != null).sort((a, b) => a - b).map(i => i + 1);
+      throw new Error(`${failed.length} escena(s) no se pudieron completar (escena ${idxs.join(', ')}): ${failed[0].message}`);
+    }
+    board.finish('images'); board.finish('clips');
+    if (toAnimate.size) board.finish('animating');
+
+    // 7–8. Render final: los clips ya están hechos; se unen y se mezcla la narración con la música.
     p = loadProject(projectId);
+    await stageRender(p, board.ctxFor('render'), sceneDurations(p), musicPath);
+    board.finish('render');
+    board.close();
+    return { stage: 'done' };
+  } catch (e) {
+    board.close();
+    await Promise.allSettled(inflight); // no se deja trabajo suelto al fallar o cancelar
+    throw e;
   }
-  // 3. Escenas.
-  if (payload.reanalyze || !haveScenes) await stageScenes(p, ctx);
-  p = loadProject(projectId);
-  // 4. Prompts.
-  await stagePrompts(p, ctx);
-  // Personajes (referencias, solo si el generador las usa) y revisión opcional.
-  await stageCharacters(p, ctx);
-  if (reviewFirst) {
-    setProject(p.id, { status: 'storyboard' });
-    ctx.stage('storyboard', 0);
-    return { stage: 'storyboard' };
-  }
-  // 5–6. Imágenes y animación.
-  await stageImages(p, ctx);
-  await stageAnimate(loadProject(projectId), ctx);
-  // 7. Ensamblar: narración por escena, tiempos y música.
-  p = loadProject(projectId);
-  if (p.narration.enabled) await assembleSceneAudio(p, loadScenes(p.id), ctx);
-  const scenes = sceneDurations(p);
-  const total = scenes.reduce((a, s) => a + s.duration, 0);
-  const musicPath = await stageMusic(p, ctx, total);
-  // 8. Render.
-  p = loadProject(projectId);
-  await stageRender(p, ctx, scenes, musicPath);
-  return { stage: 'done' };
 }
 
 /** Solo storyboard: escenas + prompts (con audio subido, primero se transcribe). */
