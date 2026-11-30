@@ -80,6 +80,24 @@ function fakeStoryboard(userText) {
 }
 
 let comfyN = 0, veoN = 0;
+// Catálogo de nodos como el de un ComfyUI real con LTX-Video. LTXVImgToVideo incluye «strength»,
+// que el flujo de Vimo no envía: así se prueba que Vimo completa las entradas de cada versión.
+const OBJECT_INFO = {
+  CheckpointLoaderSimple: { input: { required: { ckpt_name: [['dreamshaperXL_lightning.safetensors', 'dreamshaper_8.safetensors', 'ltx-video-2b-v0.9.5.safetensors']] } } },
+  CLIPLoader: { input: { required: { clip_name: [['t5xxl_fp8_e4m3fn.safetensors']], type: [['stable_diffusion', 'ltxv', 'flux']] } } },
+  CLIPTextEncode: { input: { required: { text: ['STRING', {}], clip: ['CLIP'] } } },
+  LoadImage: { input: { required: { image: [['example.png']] } } },
+  LTXVImgToVideo: { input: { required: { positive: ['CONDITIONING'], negative: ['CONDITIONING'], vae: ['VAE'], image: ['IMAGE'], width: ['INT', { default: 768 }], height: ['INT', { default: 512 }], length: ['INT', { default: 97 }], batch_size: ['INT', { default: 1 }], strength: ['FLOAT', { default: 1.0 }] } } },
+  LTXVConditioning: { input: { required: { positive: ['CONDITIONING'], negative: ['CONDITIONING'], frame_rate: ['FLOAT', { default: 25 }] } } },
+  LTXVScheduler: { input: { required: { steps: ['INT', { default: 30 }], max_shift: ['FLOAT', {}], base_shift: ['FLOAT', {}], stretch: ['BOOLEAN', {}], terminal: ['FLOAT', {}] }, optional: { latent: ['LATENT'] } } },
+  KSamplerSelect: { input: { required: { sampler_name: [['euler', 'dpmpp_2m']] } } },
+  RandomNoise: { input: { required: { noise_seed: ['INT', { default: 0 }] } } },
+  CFGGuider: { input: { required: { model: ['MODEL'], positive: ['CONDITIONING'], negative: ['CONDITIONING'], cfg: ['FLOAT', { default: 8 }] } } },
+  SamplerCustomAdvanced: { input: { required: { noise: ['NOISE'], guider: ['GUIDER'], sampler: ['SAMPLER'], sigmas: ['SIGMAS'], latent_image: ['LATENT'] } } },
+  VAEDecode: { input: { required: { samples: ['LATENT'], vae: ['VAE'] } } },
+  SaveWEBM: { input: { required: { images: ['IMAGE'], filename_prefix: ['STRING', {}], codec: [['vp9', 'av1']], fps: ['FLOAT', { default: 24 }], crf: ['FLOAT', { default: 32 }] } } },
+  EmptyLatentImage: { input: { required: {} } }, KSampler: { input: { required: {} } }, SaveImage: { input: { required: {} } },
+};
 const veoOps = {};
 const comfyJobs = {};
 // Valida que el flujo enviado sea un grafo de ComfyUI correcto (formato API): nodos con class_type,
@@ -97,9 +115,12 @@ function validateComfyWorkflow(wf) {
     for (const k of REQUIRED[n.class_type] || []) if (!(k in n.inputs)) errs.push(`${n.class_type}.${k} falta`);
     for (const v of Object.values(n.inputs)) if (Array.isArray(v) && !(String(v[0]) in wf)) errs.push(`enlace a nodo inexistente ${v[0]}`);
     if (n.class_type === 'EmptyLatentImage' && (n.inputs.width % 8 || n.inputs.height % 8)) errs.push('dimensiones no múltiplo de 8');
-    if (n.class_type === 'CheckpointLoaderSimple' && !['dreamshaperXL_lightning.safetensors', 'dreamshaper_8.safetensors'].includes(n.inputs.ckpt_name)) errs.push('checkpoint inexistente ' + n.inputs.ckpt_name);
+    if (!OBJECT_INFO[n.class_type]) errs.push('nodo desconocido ' + n.class_type);
+    else if (!REQUIRED[n.class_type]) for (const k of Object.keys(OBJECT_INFO[n.class_type].input.required)) if (!(k in n.inputs)) errs.push(`${n.class_type}.${k} falta`);
+    if (n.class_type === 'LTXVImgToVideo' && (n.inputs.width % 32 || n.inputs.height % 32 || (n.inputs.length - 1) % 8)) errs.push('LTX: dimensiones múltiplo de 32 y fotogramas 8n+1');
+    if (n.class_type === 'CheckpointLoaderSimple' && !OBJECT_INFO.CheckpointLoaderSimple.input.required.ckpt_name[0].includes(n.inputs.ckpt_name)) errs.push('checkpoint inexistente ' + n.inputs.ckpt_name);
   }
-  if (!Object.values(wf).some(n => n.class_type === 'SaveImage')) errs.push('sin SaveImage');
+  if (!Object.values(wf).some(n => n.class_type === 'SaveImage' || n.class_type === 'SaveWEBM')) errs.push('sin nodo de guardado');
   return errs;
 }
 
@@ -207,7 +228,14 @@ const server = http.createServer(async (req, res) => {
     }
     // ---- ComfyUI (API HTTP) ----
     if (url.pathname === '/system_stats') return send(200, { system: { comfyui_version: 'mock' }, devices: [{ name: 'cpu', type: 'cpu', vram_total: 0 }] });
-    if (url.pathname === '/object_info/CheckpointLoaderSimple') return send(200, { CheckpointLoaderSimple: { input: { required: { ckpt_name: [['dreamshaperXL_lightning.safetensors', 'dreamshaper_8.safetensors']] } } } });
+    if (url.pathname === '/object_info/CheckpointLoaderSimple') return send(200, { CheckpointLoaderSimple: OBJECT_INFO.CheckpointLoaderSimple });
+    if (url.pathname === '/object_info') return send(200, OBJECT_INFO);
+    if (url.pathname === '/upload/image' && req.method === 'POST') {
+      const raw = body.toString('latin1');
+      const name = (raw.match(/filename="([^"]+)"/) || [, 'up.png'])[1];
+      rec.kind = 'upload'; rec.provider = 'comfyui-upload'; rec.name = name; rec.bytes = body.length;
+      return send(200, { name, subfolder: '', type: 'input' });
+    }
     if (url.pathname === '/prompt' && req.method === 'POST') {
       const b = JSON.parse(body);
       const errs = validateComfyWorkflow(b.prompt);
@@ -219,7 +247,14 @@ const server = http.createServer(async (req, res) => {
       const ks = Object.values(b.prompt).find(n => n.class_type === 'KSampler');
       rec.prompt = pos?.inputs.text; rec.negative = neg?.inputs.text; rec.seed = ks?.inputs.seed; rec.size = lat && `${lat.inputs.width}x${lat.inputs.height}`;
       const id = 'p' + (++comfyN);
-      comfyJobs[id] = { at: Date.now(), prompt: rec.prompt || 'imagen', size: rec.size };
+      const isVideo = Object.values(b.prompt).some(n => n.class_type === 'SaveWEBM');
+      if (isVideo) {
+        rec.kind = 'video'; rec.provider = 'comfyui-ltx';
+        const iv = Object.values(b.prompt).find(n => n.class_type === 'LTXVImgToVideo');
+        rec.size = `${iv.inputs.width}x${iv.inputs.height}`; rec.frames = iv.inputs.length; rec.strength = iv.inputs.strength;
+        rec.image = Object.values(b.prompt).find(n => n.class_type === 'LoadImage')?.inputs.image;
+      }
+      comfyJobs[id] = { at: Date.now(), prompt: rec.prompt || 'imagen', size: rec.size, video: isVideo, frames: rec.frames };
       return send(200, { prompt_id: id, number: comfyN, node_errors: {} });
     }
     if (url.pathname === '/queue') return send(200, { queue_running: [], queue_pending: [] });
@@ -227,6 +262,11 @@ const server = http.createServer(async (req, res) => {
       const id = url.pathname.split('/').pop();
       const j = comfyJobs[id];
       if (!j || Date.now() - j.at < 600) return send(200, {}); // aún generando
+      if (!j.file && j.video) {
+        const [w, h] = j.size.split('x');
+        j.file = `vimo_anim_${id}.webm`;
+        execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=s=${w}x${h}:r=24`, '-frames:v', String(j.frames), '-c:v', 'libvpx-vp9', '-b:v', '600k', path.join(tmp, j.file)]);
+      }
       if (!j.file) {
         const [w, h] = (j.size || '1344x768').split('x');
         j.file = `vimo_${id}.png`;

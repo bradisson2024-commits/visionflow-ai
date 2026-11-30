@@ -6,6 +6,8 @@ import { json } from './http.js';
 import { comfyStatus, listCheckpoints, ensureComfyRunning, findComfyPath } from './comfyui.js';
 import { piperStatus } from './piper.js';
 import { listVeoModels } from './veo.js';
+import { ltxModels } from './comfyvideo.js';
+import { hardwareReport } from './hardware.js';
 import { whisperStatus } from './whisper.js';
 import { FFMPEG } from '../media.js';
 
@@ -34,6 +36,7 @@ export const PROVIDER_INFO = {
     whisper: { label: 'Whisper (local)', cost: 'Gratis y sin límites (usa tu computador)' },
   },
   video: {
+    comfyui: { label: 'LTX-Video en ComfyUI (local)', cost: 'Gratis y sin límites (necesita GPU NVIDIA ~8 GB+)' },
     veo: { label: 'Veo (Google)', cost: 'De pago por segundo de video (requiere facturación en Google)' },
   },
   music: {
@@ -105,6 +108,15 @@ export async function checkProvider(kind, provider, { wait = false } = {}) {
       if (!w.installed) return fail('Whisper no está instalado', 'Pulsa «Instalar Whisper» en «Claves API → Servicios locales».');
       if (!w.model_ready) return fail(`Falta el modelo de Whisper (${w.model})`, 'Pulsa «Instalar Whisper» para descargarlo.');
       return ok(`Instalado · modelo ${w.model}`);
+    }
+    if (kind === 'video' && provider === 'comfyui') {
+      if (wait) await ensureComfyRunning();
+      const m = await ltxModels();
+      if (m.missing_nodes.length) return fail(`Tu ComfyUI no tiene los nodos de LTX-Video (${m.missing_nodes.join(', ')})`, 'Actualiza ComfyUI con update/update_comfyui.bat.');
+      if (!m.ckpts.length) return fail('Falta el modelo de LTX-Video en ComfyUI', 'Descarga un checkpoint de LTX-Video (huggingface.co/Lightricks/LTX-Video) a ComfyUI/models/checkpoints.');
+      if (!m.clips.length) return fail('Falta el codificador de texto T5', 'Descarga t5xxl_fp8_e4m3fn.safetensors a ComfyUI/models/text_encoders.');
+      const hw = hardwareReport();
+      return ok(`Listo · ${m.ckpts[0]} · ${hw.tasks.video.text}`);
     }
     if (kind === 'video') return getKey('gemini') ? ok('Clave de Gemini configurada (Veo requiere facturación activa en Google)') : fail('Falta la clave de Google Gemini', 'Añádela en «Claves API» y activa la facturación en AI Studio.');
     if (kind === 'music') {

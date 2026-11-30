@@ -13,6 +13,7 @@ import { generateImage } from '../providers/image.js';
 import { generateMusicTrack, MUSIC_MOODS } from '../providers/audio.js';
 import { probeDuration } from '../media.js';
 import { animateImage } from '../providers/veo.js';
+import { animateLocal } from '../providers/comfyvideo.js';
 import { renderVideo, makeThumbnail } from './render.js';
 import { registerHandler } from '../jobs.js';
 import { checkProvider, PROVIDER_INFO } from '../providers/status.js';
@@ -34,7 +35,7 @@ async function preflight(p, ctx, { analysis, images, voice, music }) {
     checks.push(['tts', vp, 'Voz']);
   }
   if (music && p.music?.mode === 'generate') checks.push(['music', s.music_provider || 'local', 'Música']);
-  if (images && p.options?.animate && p.options.animate !== 'none') checks.push(['video', 'veo', 'Animación (Veo)']);
+  if (images && p.options?.animate && p.options.animate !== 'none') checks.push(['video', s.animation_provider || 'comfyui', 'Animación']);
   checks.push(['render', 'ffmpeg', 'Montaje']);
   const problems = [];
   for (const [kind, provider, label] of checks) {
@@ -237,9 +238,12 @@ export async function generateSceneVideo(p, scene, { signal, onProgress } = {}) 
   if (!scene.image_path || !fs.existsSync(scene.image_path)) throw new Error('La escena aún no tiene imagen para animar.');
   const out = path.join(projectDir(p.id), 'videos', `scene_${String(scene.idx).padStart(4, '0')}.mp4`);
   const prompt = `Animate this exact illustration, keeping the same art style, colors and characters. ${scene.image_prompt}. ${CAMERA_EN[scene.camera] || 'subtle camera move'}, natural subtle character motion, cinematic. No text, no captions.`;
-  await animateImage({ image: scene.image_path, prompt, aspect: p.options.aspect || '16:9', outPath: out, signal, onProgress });
-  run('UPDATE scenes SET video_path = ?, video_error = NULL, updated_at = ? WHERE id = ?', out, now(), scene.id);
-  return out;
+  const provider = getSettings().animation_provider || 'comfyui';
+  const file = provider === 'veo'
+    ? await animateImage({ image: scene.image_path, prompt, aspect: p.options.aspect || '16:9', outPath: out, signal, onProgress })
+    : await animateLocal({ image: scene.image_path, prompt, aspect: p.options.aspect || '16:9', outPath: out, seed: (seedFrom(p.id) + scene.idx) % 2147483647, signal, onProgress });
+  run('UPDATE scenes SET video_path = ?, video_error = NULL, updated_at = ? WHERE id = ?', file, now(), scene.id);
+  return file;
 }
 
 async function stageAnimate(p, ctx) {
@@ -247,7 +251,8 @@ async function stageAnimate(p, ctx) {
   const targets = scenesToAnimate(p, all);
   if (!targets.length) return;
   const todo = targets.filter(sc => !(sc.video_path && fs.existsSync(sc.video_path)));
-  ctx.stage('animating', targets.length, 'Animando escenas con Veo');
+  const provider = getSettings().animation_provider || 'comfyui';
+  ctx.stage('animating', targets.length, `Generando animación (${provider === 'veo' ? 'Veo' : 'LTX-Video local'})`);
   let done = targets.length - todo.length;
   ctx.tick(done, targets.length);
   for (const sc of todo) { // de una en una: es costoso y tiene límites de uso
@@ -259,7 +264,7 @@ async function stageAnimate(p, ctx) {
       throw e;
     }
     ctx.tick(++done, targets.length, `Escena ${sc.idx + 1} animada`);
-    ctx.log(`Escena ${sc.idx + 1} animada con Veo.`);
+    ctx.log(`Escena ${sc.idx + 1} animada (${provider === 'veo' ? 'Veo' : 'LTX-Video en ComfyUI'}).`);
   }
 }
 
@@ -424,7 +429,7 @@ async function sceneVideo(projectId, { scene_id }, ctx) {
   const p = loadProject(projectId);
   const scene = loadScenes(projectId).find(s => s.id === scene_id);
   if (!scene) throw new Error('Escena no encontrada');
-  ctx.stage('animating', 1, `Animando la escena ${scene.idx + 1} con Veo`);
+  ctx.stage('animating', 1, `Animando la escena ${scene.idx + 1}`);
   try { await generateSceneVideo(p, scene, { signal: ctx.signal, onProgress: m => ctx.tick(0, 1, m) }); }
   catch (e) { run('UPDATE scenes SET video_error = ? WHERE id = ?', e.message, scene.id); throw e; }
   ctx.tick(1, 1);

@@ -49,6 +49,12 @@ export const DEFAULTS = {
   pollinations_model: 'flux',
   veo_model: 'veo-3.1-fast-generate-preview',
   whisper_model: 'base',
+  animation_provider: 'comfyui', // comfyui = LTX-Video local (gratis); veo = Google (de pago)
+  ltx_seconds: '4',
+  ltx_steps: '25',
+  comfyui_video_ckpt: '',
+  comfyui_video_clip: '',
+  comfyui_video_workflow: '',
   comfyui_preset: 'sdxl_lightning',
   comfyui_checkpoint: '',
   comfyui_steps: '6',
@@ -64,7 +70,7 @@ export const DEFAULTS = {
 };
 
 /** Configuración de coste 0: todo gratis o local. */
-export const FREE_PRESET = { free_only: 'on', llm_provider: 'gemini', image_provider: 'pollinations', tts_provider: 'piper', music_provider: 'local' };
+export const FREE_PRESET = { free_only: 'on', llm_provider: 'gemini', image_provider: 'pollinations', tts_provider: 'piper', music_provider: 'local', animation_provider: 'comfyui' };
 
 /** Proveedores que piden saldo / pago por uso. En modo gratuito no se usan ni se muestran. */
 export const PAID = {
@@ -73,6 +79,7 @@ export const PAID = {
   image_provider: ['openai', 'replicate'],
   tts_provider: ['openai'],
   music_provider: ['elevenlabs'],
+  animation_provider: ['veo'],
 };
 export const PAID_KEYS = ['anthropic', 'openai', 'replicate'];
 export const isPaidVoice = provider => PAID.tts_provider.includes(provider);

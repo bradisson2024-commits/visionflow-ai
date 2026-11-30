@@ -236,15 +236,27 @@ function MoreOptions({ form, set }) {
         <label className="field">Formato
           <Seg value={form.options.aspect} onChange={v => setO({ aspect: v })} options={[{ value: '16:9', label: '16:9 YouTube' }, { value: '9:16', label: '9:16 Shorts' }, { value: '1:1', label: '1:1' }]} />
         </label>
-        <label className="field" style={{ gridColumn: '1 / -1' }}><span className="row" style={{ gap: 6 }}><Film size={15} /> Animar escenas con Veo (Google) <span className="chip gold">De pago por segundo · requiere facturación en Google</span></span>
-          <Seg value={form.options.animate || 'none'} onChange={v => setO({ animate: v })} options={[{ value: 'none', label: 'No animar (gratis)' }, { value: 'first', label: 'Solo la 1.ª escena (gancho)' }, { value: 'marked', label: 'Las que marque en el storyboard' }, { value: 'all', label: 'Todas' }]} />
-          <span className="hint">Veo convierte la imagen de la escena en un clip con movimiento (≈8 s), con el mismo estilo y personajes. La voz sigue siendo la de Vimo. Usa tu clave de Gemini.</span>
-        </label>
+        <AnimationOption form={form} setO={setO} />
         <label className="field">Revisar storyboard antes de generar imágenes
           <Toggle on={!!form.options.review_storyboard} onChange={v => setO({ review_storyboard: v })} label="Revisar storyboard" />
         </label>
       </div>
     </div>
+  );
+}
+
+function AnimationOption({ form, setO }) {
+  const { data: hw } = useApi('/providers/hardware');
+  const { data: st } = useApi('/settings');
+  const prov = st?.values?.animation_provider || 'comfyui';
+  return (
+    <label className="field" style={{ gridColumn: '1 / -1' }}>
+      <span className="row" style={{ gap: 6 }}><Film size={15} /> Generar animación de las escenas
+        <span className={`chip ${prov === 'veo' ? 'gold' : 'ok'}`}>{prov === 'veo' ? 'Veo (Google) · de pago' : 'LTX-Video local · gratis'}</span></span>
+      <Seg value={form.options.animate || 'none'} onChange={v => setO({ animate: v })} options={[{ value: 'none', label: 'Sin IA: movimiento de cámara' }, { value: 'first', label: 'Solo la 1.ª escena' }, { value: 'marked', label: 'Las que marque' }, { value: 'all', label: 'Todas' }]} />
+      <span className="hint">La IA convierte la imagen de cada escena en un clip con movimiento real, con el mismo estilo y personajes. «Sin IA» aplica zoom y paneo a las imágenes (no es animación generada).</span>
+      {hw && prov !== 'veo' && <span className={`chip ${hw.tasks.video.level === 'ok' ? 'ok' : hw.tasks.video.level === 'warn' ? 'gold' : 'err'}`} style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>Tu equipo: {hw.tasks.video.text}</span>}
+    </label>
   );
 }
 

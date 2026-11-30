@@ -6,17 +6,18 @@ import {
 import { api, useEvents, fmtDuration, fmtDate } from '../api.js';
 import { Spinner, StatusChip, Modal, useAction, Empty } from '../components/ui.jsx';
 
+// Las 8 etapas del flujo de Vimo. Algunas sub-etapas internas se muestran en su etapa principal.
 const STAGE_ORDER = [
-  ['analyzing', 'Analizando guion', FileSearch],
-  ['scenes', 'Creando escenas', LayoutList],
-  ['characters', 'Personajes', Users],
-  ['images', 'Generando imágenes', ImageIcon],
-  ['animating', 'Animando escenas', Clapperboard],
-  ['voice', 'Preparando narración', Mic],
-  ['music', 'Creando música', Music],
-  ['montage', 'Montando video', Clapperboard],
-  ['render', 'Renderizando', Film],
+  ['voice', '1 · Sintetizar voz', Mic],
+  ['transcribe', '2 · Transcribir audio', FileSearch],
+  ['scenes', '3 · Dividir en escenas', LayoutList],
+  ['prompts', '4 · Generar prompts', PencilLine],
+  ['images', '5 · Generar imágenes', ImageIcon],
+  ['animating', '6 · Generar animación', Clapperboard],
+  ['montage', '7 · Ensamblar video', Music],
+  ['render', '8 · Renderizado', Film],
 ];
+const STAGE_ALIAS = { analyzing: 'scenes', characters: 'images', music: 'montage', storyboard: 'prompts', queued: 'voice' };
 
 export default function Proyecto({ id, navigate }) {
   const [p, setP] = useState(null);
@@ -139,8 +140,8 @@ function ProgressPanel({ job, project, onCancel, onResume, busy }) {
   const failed = !job && ['failed', 'canceled'].includes(project.status);
   const lj = job || project.last_job;
   const cur = lj?.stage;
-  const stages = STAGE_ORDER.filter(([k]) => k !== 'animating' || (project.options?.animate && project.options.animate !== 'none'));
-  const curIdx = stages.findIndex(s => s[0] === cur);
+  const stages = STAGE_ORDER;
+  const curIdx = stages.findIndex(s => s[0] === (STAGE_ALIAS[cur] || cur));
   const pct = lj ? Math.round((lj.progress || 0) * 100) : 0;
   return (
     <div className="card section">

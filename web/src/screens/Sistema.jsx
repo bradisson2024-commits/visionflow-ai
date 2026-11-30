@@ -56,6 +56,7 @@ export function ClavesAPI() {
     <div className="page">
       <div className="page-head"><div><h1 className="page-title">Claves API</h1><p className="page-sub">Conecta los servicios de IA que usará Vimo. Las claves se guardan solo en tu servidor (base de datos local) y nunca se muestran completas.</p></div></div>
       <ServicesStatus />
+      <HardwareCard />
       <LocalServices />
       <h2 className="section-title" style={{ margin: '22px 0 10px' }}><KeyRound /> Claves de servicios en la nube</h2>
       {!keys ? <Spinner /> : (
@@ -86,7 +87,29 @@ export function ClavesAPI() {
 }
 
 
-const KIND_LABEL = { llm: 'Guion y escenas', image: 'Imágenes', tts: 'Voz', music: 'Música', render: 'Montaje y render' };
+/** Qué puede ejecutar este equipo en local. */
+export function HardwareCard() {
+  const { data: hw } = useApi('/providers/hardware');
+  if (!hw) return null;
+  const color = l => (l === 'ok' ? 'ok' : l === 'warn' ? 'gold' : 'err');
+  const names = { voice: 'Voz', whisper: 'Transcripción', llm: 'Guion/escenas local', images: 'Imágenes local', video: 'Animación local' };
+  return (
+    <div className="card section">
+      <h2 className="section-title"><Server /> Tu equipo
+        <span className="right">{hw.cpu} · {hw.threads} hilos · {hw.ram_gb} GB RAM · GPU: {hw.gpus.length ? hw.gpus.map(g => `${g.name}${g.vram_gb ? ` (${g.vram_gb} GB)` : ''}`).join(', ') : 'no detectada'}</span></h2>
+      <div className="list">
+        {Object.entries(hw.tasks).map(([k, t]) => (
+          <div className="list-row" key={k} style={{ padding: '7px 4px' }}>
+            <span className={`chip ${color(t.level)}`} style={{ minWidth: 90, justifyContent: 'center' }}>{t.level === 'ok' ? 'Viable' : t.level === 'warn' ? 'Lento' : 'No viable'}</span>
+            <b style={{ minWidth: 160 }}>{names[k]}</b><span className="hint" style={{ flex: 1 }}>{t.text}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const KIND_LABEL = { llm: 'Guion y escenas', image: 'Imágenes', tts: 'Voz', music: 'Música', render: 'Montaje y render', video: 'Animación', stt: 'Transcripción' };
 
 /** Estado real de los proveedores elegidos en Ajustes (qué funciona y qué falta). */
 export function ServicesStatus({ compact }) {
@@ -157,6 +180,15 @@ function LocalServices() {
           </ol>
         </div>
         <div>
+          <div className="row"><b>LTX-Video — animación local (en ComfyUI)</b><span className="chip ok">Gratis · sin límites</span><span className="chip err">Necesita GPU NVIDIA con 8 GB o más</span></div>
+          <ol className="hint" style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+            <li>Actualiza ComfyUI (<span className="kbd">update\update_comfyui.bat</span>) para tener los nodos nativos de LTX-Video.</li>
+            <li>Descarga un modelo de <span className="kbd">huggingface.co/Lightricks/LTX-Video</span> (p. ej. la versión 2B «distilled», más rápida) a <span className="kbd">ComfyUI\models\checkpoints</span>.</li>
+            <li>Descarga <span className="kbd">t5xxl_fp8_e4m3fn.safetensors</span> (huggingface.co/comfyanonymous/flux_text_encoders) a <span className="kbd">ComfyUI\models\text_encoders</span>.</li>
+            <li>En Crear Video → Más opciones → «Generar animación», elige qué escenas animar. Vimo comprueba nodos y modelos antes de empezar.</li>
+          </ol>
+        </div>
+        <div>
           <div className="row"><b>Ollama — guion y escenas con modelos locales</b><span className="chip ok">Gratis · sin límites</span></div>
           <ol className="hint" style={{ margin: '4px 0 0', paddingLeft: 18 }}>
             <li>Instálalo desde <span className="kbd">ollama.com/download</span> (o <span className="kbd">winget install Ollama.Ollama</span>).</li>
@@ -212,7 +244,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 // ---------------- Ajustes ----------------
 const FREE = ' — GRATIS';
-export const PAID = { llm_provider: ['anthropic', 'openai'], image_provider: ['openai', 'replicate'], tts_provider: ['openai'], music_provider: ['elevenlabs'] };
+export const PAID = { llm_provider: ['anthropic', 'openai'], image_provider: ['openai', 'replicate'], tts_provider: ['openai'], music_provider: ['elevenlabs'], animation_provider: ['veo'] };
 // [clave, etiqueta, opciones | 'models:proveedor' | 'textarea' | undefined, mostrar-si(valores)]
 const FIELDS = [
   ['Modelos de lenguaje (guion, escenas y prompts)', [
@@ -252,8 +284,14 @@ const FIELDS = [
     ['openai_tts_model', 'Modelo de OpenAI', [['gpt-4o-mini-tts', 'gpt-4o-mini-tts'], ['tts-1-hd', 'tts-1-hd'], ['tts-1', 'tts-1']], v => v.tts_provider === 'openai'],
     ['language', 'Idioma por defecto', [['es', 'Español'], ['en', 'English'], ['pt', 'Português'], ['fr', 'Français'], ['it', 'Italiano'], ['de', 'Deutsch']]],
   ]],
-  ['Video animado (Veo, de pago)', [
-    ['veo_model', 'Modelo de Veo (los «fast» son más baratos)', 'models:veo'],
+  ['Animación de escenas', [
+    ['animation_provider', 'Motor de animación', [['comfyui', 'LTX-Video en ComfyUI (local)' + FREE], ['veo', 'Veo (Google) — de pago por segundo']]],
+    ['ltx_seconds', 'Segundos por clip (LTX)', [['3', '3 s'], ['4', '4 s'], ['5', '5 s']], v => v.animation_provider !== 'veo'],
+    ['ltx_steps', 'Pasos (LTX: menos = más rápido)', [['15', '15'], ['20', '20'], ['25', '25'], ['30', '30']], v => v.animation_provider !== 'veo'],
+    ['comfyui_video_ckpt', 'Modelo LTX-Video (vacío = automático)', null, v => v.animation_provider !== 'veo'],
+    ['comfyui_video_clip', 'Codificador T5 (vacío = automático)', null, v => v.animation_provider !== 'veo'],
+    ['comfyui_video_workflow', 'Flujo de video personalizado (opcional, «Save (API Format)» con {{image}}, {{prompt}}, {{negative}}, {{width}}, {{height}}, {{frames}}, {{fps}}, {{seed}})', 'textarea', v => v.animation_provider !== 'veo'],
+    ['veo_model', 'Modelo de Veo (los «fast» son más baratos)', 'models:veo', v => v.animation_provider === 'veo'],
   ]],
   ['Música', [
     ['music_provider', 'Música IA', [['local', 'Compositor local de Vimo' + FREE], ['elevenlabs', 'ElevenLabs Music — de pago']]],
@@ -301,6 +339,7 @@ export function Ajustes() {
           <button className="btn gold" disabled={!v || !!busy} onClick={() => run('s', async () => { const r = await api.put('/settings', v); setData(r); setV(null); }, 'Ajustes guardados')}><Save /> Guardar ajustes</button>
         </div>
       </div>
+      <HardwareCard />
       <div className="card section" style={{ borderColor: cur.free_only !== 'off' ? '#bfe3cc' : undefined }}>
         <h2 className="section-title"><Sparkles /> Modo gratuito
           <span className="right">{cur.free_only !== 'off' ? 'Activado' : 'Desactivado'}

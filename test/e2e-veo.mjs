@@ -23,7 +23,7 @@ try {
   await start(['--disable-warning=ExperimentalWarning', 'server/src/index.js'], { PORT: String(APP), VIMO_DATA_DIR: path.join(TMP, 'data'), VIMO_GEMINI_BASE_URL: M, GEMINI_API_KEY: 'x' }, 'Vimo escuchando');
   const B = `http://127.0.0.1:${APP}/api`;
   const call = (m, u, b) => fetch(B + u, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then(r => r.json());
-  await call('PUT', '/settings', { llm_provider: 'gemini', image_provider: 'comfyui', comfyui_url: M });
+  await call('PUT', '/settings', { free_only: 'off', animation_provider: 'veo', llm_provider: 'gemini', image_provider: 'comfyui', comfyui_url: M });
   const p = await call('POST', '/projects', {
     title: 'Veo', style_id: '2d-stickman', script: 'Tomás salió de la oficina de noche. La calle estaba vacía. Caminó hasta la estación. Allí esperó el último tren.',
     narration: { enabled: false }, music: { mode: 'none' }, options: { animate: 'first' },
@@ -32,7 +32,7 @@ try {
   let pr; const t0 = Date.now();
   while (Date.now() - t0 < 180000) { await new Promise(r => setTimeout(r, 1000)); pr = await call('GET', `/projects/${p.id}`); if (!pr.job && ['done', 'failed'].includes(pr.status)) break; }
   check('Video terminado con Veo activado', pr.status === 'done', pr.error || '');
-  check('Etapa «Animando escenas» ejecutada', pr.last_job.log.some(l => l.includes('Animando escenas')) && pr.last_job.log.some(l => l.includes('Escena 1 animada con Veo')));
+  check('Etapa «Animando escenas» ejecutada', pr.last_job.log.some(l => l.includes('Generando animación (Veo)')) && pr.last_job.log.some(l => l.includes('Escena 1 animada (Veo)')));
   const calls = (await fetch(M + '/__calls').then(r => r.json())).filter(c => c.provider === 'veo');
   check('Veo recibió la imagen de la escena (cambio automático de formato tras el rechazo)', calls.length === 2 && calls[0].format === 'bytes' && calls[1].format === 'inline', calls.map(c => c.format).join(' → '));
   check('Prompt de animación con la escena y el estilo', calls[1].prompt.includes(pr.scenes[0].image_prompt) && /same art style/.test(calls[1].prompt));
