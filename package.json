@@ -1,0 +1,18 @@
+{
+  "name": "visionflow-ai",
+  "version": "1.0.0",
+  "description": "Plataforma de creación de vídeos con IA en 3 etapas: Contenido, Estilo, Generar.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "dev": "node --watch --env-file-if-exists=.env server/index.js",
+    "thumbs": "node --env-file-if-exists=.env server/scripts/thumbs.js"
+  },
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "express": "^5.1.0",
+    "multer": "^2.0.2",
+    "youtube-transcript": "^1.2.1"
+  }
+}

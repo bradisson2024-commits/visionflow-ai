@@ -1,2 +1,84 @@
-# visionflow-ai
-Plataforma de inteligencia artificial para crear imágenes y animarlas en videos cinematográficos.
+# visionflow-ai · 3 Clics
+
+Plataforma de creación de vídeos narrados con IA en tres etapas guiadas: **Contenido → Estilo → Generar**.
+Eliges una categoría y una idea, la IA escribe el guion, se genera la voz, eliges estilo y personaje, y la
+plataforma produce las imágenes escena a escena y monta un **MP4 1080p real** con ffmpeg.
+
+## Requisitos
+
+- Node.js 22 o superior
+- `ffmpeg` y `ffprobe` en el `PATH`
+- Claves de API de los proveedores (ver abajo)
+
+## Puesta en marcha
+
+```bash
+npm install
+cp .env.example .env    # rellena las claves
+npm start               # http://localhost:3000
+```
+
+### Proveedores
+
+| Función | Proveedor | Variable |
+|---|---|---|
+| Guion, escenas, prompts, personajes, metadatos | Anthropic (Claude) · alternativa: OpenAI | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` |
+| Voz (TTS) con muestras | ElevenLabs · alternativa: OpenAI TTS | `ELEVENLABS_API_KEY` / `OPENAI_API_KEY` |
+| Transcripción con tiempos por palabra | ElevenLabs Scribe · alternativa: Whisper | `ELEVENLABS_API_KEY` / `OPENAI_API_KEY` |
+| Imágenes (con referencia de personaje) | OpenAI `gpt-image-1` · alternativa: fal.ai (FLUX / Kontext) | `OPENAI_API_KEY` / `FAL_KEY` |
+
+La voz «Candela» se preselecciona si existe una voz con ese nombre en tu cuenta de ElevenLabs (`DEFAULT_VOICE_NAME`).
+
+Con solo `OPENAI_API_KEY` ya funciona todo el flujo. Con `ANTHROPIC_API_KEY` + `ELEVENLABS_API_KEY` + `OPENAI_API_KEY`
+tienes la mejor calidad de guion, voces con muestras y transcripción precisa.
+
+### Miniaturas
+
+Las tarjetas de estilos usan imágenes reales generadas por el motor de imágenes (se crean y cachean la primera vez,
+`AUTO_STYLE_THUMBS=1`). Para generar de una vez las de estilos e ideas: `npm run thumbs` (o `npm run thumbs styles`).
+Mientras no existan, se muestra una ilustración vectorial de reserva.
+
+## Flujo
+
+1. **Inicio** — «¿De qué quieres tu vídeo?»: 8 categorías → catálogo de ideas (`server/catalog.js`, ampliable).
+2. **Contenido** — formato 16:9 / 9:16 y cuatro métodos: pegar guion, desde una idea (idioma, 3.000 caracteres,
+   duración 5–60 min; los vídeos largos se escriben por secciones), desde YouTube (subtítulos públicos, tal cual o
+   reescritos como guion original) y subir audio (se usa como narración y se transcribe). Guion editable con
+   contador, restaurar original y regenerar. Selector de voces con muestra. «Generar voz y continuar» genera el audio real.
+3. **Estilo** — 8 estilos destacados + galería completa + «Crear estilo con IA»; segundos por imagen con cálculo de
+   escenas; personaje (Automático con 2 muestras, modificar, ampliar, regenerar · Subir el mío · De tus canales ·
+   Sin personaje); guardar personaje y guardar todo como **canal**.
+4. **Generar** — revisión con datos reales del proyecto, música opcional e interruptor «Revisar las imágenes antes de montar».
+5. **Producción** — 8 etapas reales (Preparación, Narración, Transcripción, Escenas, Personaje, Prompts, Imágenes,
+   Montaje) con estado por etapa, porcentaje ponderado por el trabajo hecho, tiempo transcurrido y cuadrícula de
+   escenas que se rellena en vivo. Si algo falla, «Reintentar» continúa desde donde se quedó.
+6. **Final** — reproductor del MP4, panel de escenas que salta al momento de cada una, datos, descarga del MP4,
+   guion desplegable y metadatos de publicación generados con IA.
+
+La subida directa a YouTube **no** está conectada: la pantalla final lo indica y ofrece título, descripción y etiquetas para subirlo desde YouTube Studio.
+
+## Cómo se sincronizan las imágenes con la voz
+
+- La narración se transcribe con marcas de tiempo por palabra (si no hay STT, se estiman a partir de la duración
+  real de cada fragmento de voz).
+- `N = duración / segundos por imagen` escenas; los cortes se ajustan a pausas entre palabras, preferentemente a finales de frase.
+- La IA crea una «biblia visual» del vídeo y describe las escenas por lotes y en orden, con la escena anterior como contexto.
+- Cada prompt incluye estilo, escena, acción, fondo, elementos, composición, iluminación, personaje y continuidad.
+  Las escenas con personaje usan su imagen de referencia.
+- El montaje renderiza cada escena con movimiento Ken Burns y fundidos, con sus tiempos exactos, y mezcla la narración (+ música).
+
+## Estructura
+
+```
+server/
+  index.js        API HTTP y estáticos
+  pipeline.js     producción en 8 etapas (reanudable)
+  scenes.js       división en escenas y composición de prompts
+  montage.js      render con ffmpeg
+  ai.js           guion, estilos, personajes, planificación, metadatos
+  providers/      llm, tts, stt, image
+  catalog.js      categorías e ideas
+  styles.js       estilos visuales
+public/           interfaz (HTML/CSS/JS sin compilación)
+data/             proyectos, audios, imágenes y vídeos generados (ignorado por git)
+```
