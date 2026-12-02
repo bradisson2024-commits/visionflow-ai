@@ -17,6 +17,7 @@ import { runPipeline, newJob, isRunning, generateSceneImage, STAGES } from './pi
 import { composePrompt, sceneCount } from './scenes.js';
 import { ffmpeg, probeDuration, hasAudioStream } from './ffmpeg.js';
 import { ensureThumb, thumbFile, placeholderSvg } from './thumbs.js';
+import { importImages, startWatch, stopWatch, watchStatus, swapScenes, clearScene, promptsText, completeness, defaultFolder } from './flow.js';
 
 fs.mkdirSync(cfg.dataDir, { recursive: true });
 recoverInterrupted();
@@ -32,7 +33,7 @@ function loadProject(req) {
   return p;
 }
 /** Vista pública del proyecto (sin datos internos). */
-const view = p => ({ ...p, running: isRunning(p.id) });
+const view = p => ({ ...p, running: isRunning(p.id), flowWatch: watchStatus(p.id) });
 
 // ── Configuración / catálogo ───────────────────────────
 app.get('/api/config', (req, res) => res.json({
@@ -100,7 +101,7 @@ app.get('/api/projects/:id/stream', ah(async (req, res) => {
   req.on('close', () => { bus.off('change', onChange); clearInterval(ping); if (timer) clearTimeout(timer); });
 }));
 
-const EDITABLE = ['title', 'format', 'inputMethod', 'language', 'ideaText', 'durationMin', 'script', 'voiceId', 'voiceName', 'styleId', 'secondsPerImage', 'reviewImages', 'step', 'youtubeUrl', 'channelId'];
+const EDITABLE = ['title', 'format', 'inputMethod', 'language', 'ideaText', 'durationMin', 'script', 'voiceId', 'voiceName', 'styleId', 'secondsPerImage', 'reviewImages', 'imageSource', 'step', 'youtubeUrl', 'channelId'];
 app.patch('/api/projects/:id', ah(async (req, res) => {
   const p = loadProject(req);
   if (p.job?.status === 'running') throw new UserError('El vídeo se está generando');
@@ -335,9 +336,11 @@ app.post('/api/projects/:id/generate', ah(async (req, res) => {
   const p = loadProject(req);
   if (isRunning(p.id)) return res.json(view(p));
   if (!p.audio?.ready || p.audio.stale) throw new UserError('Genera la voz antes de crear el vídeo');
-  if (!providers().image) throw new UserError('No hay motor de imágenes configurado (GEMINI_API_KEY, OPENAI_API_KEY o FAL_KEY).', 503);
+  if (req.body.imageSource) p.imageSource = req.body.imageSource === 'flow' ? 'flow' : 'auto';
+  if (!providers().image && p.imageSource !== 'flow') throw new UserError('No hay motor de imágenes configurado (GEMINI_API_KEY, OPENAI_API_KEY o FAL_KEY). Puedes crear las imágenes con Google Flow.', 503);
   if (!providers().llm) throw new UserError('No hay modelo de texto configurado.', 503);
   p.reviewImages = !!req.body.reviewImages;
+  stopWatch(p.id);
   p.job = newJob(); p.scenes = []; p.output = null; p.step = 4;
   projects.save(p);
   runPipeline(p.id);
@@ -355,6 +358,7 @@ app.post('/api/projects/:id/assemble', ah(async (req, res) => {
   if (p.job?.status !== 'review') throw new UserError('El proyecto no está en revisión');
   if (p.scenes.some(s => s.status !== 'done')) throw new UserError('Hay escenas sin imagen');
   p.job.reviewApproved = true;
+  stopWatch(p.id, 'montaje');
   p.job.stages.find(s => s.key === 'images').status = 'done';
   runPipeline(p.id);
   res.json(view(p));
@@ -374,6 +378,49 @@ app.post('/api/projects/:id/scenes/:n/regenerate', ah(async (req, res) => {
   generateSceneImage(p, s).catch(e => { s.status = 'error'; s.error = e.message; projects.save(p); });
   res.json(view(p));
 }));
+
+// ── Google Flow (sin API pública: el usuario genera allí y 3 Clics importa las imágenes) ──
+const flowProject = req => {
+  const p = loadProject(req);
+  if (p.imageSource !== 'flow' || p.job?.status !== 'review') throw new UserError('El proyecto no está esperando imágenes de Google Flow');
+  return p;
+};
+app.get('/api/flow/default-folder', (req, res) => res.json({ folder: defaultFolder() }));
+app.get('/api/projects/:id/flow/prompts.txt', ah(async (req, res) => {
+  const p = loadProject(req);
+  if (!p.scenes?.some(s => s.prompt)) throw new UserError('Aún no hay prompts', 404);
+  const name = (p.title || 'prompts').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 50) || 'prompts';
+  res.attachment(`${name}-prompts-flow.txt`).type('text/plain; charset=utf-8').send('\ufeff' + promptsText(p));
+}));
+// Importación masiva: varias imágenes o una carpeta entera en una sola subida.
+app.post('/api/projects/:id/flow/import', upload.array('files', 2000), ah(async (req, res) => {
+  const p = flowProject(req);
+  let meta = [];
+  try { meta = JSON.parse(req.body.meta || '[]'); } catch { /* sin metadatos */ }
+  const files = (req.files || []).map((f, i) => ({ path: f.path, name: path.basename(meta[i]?.name || Buffer.from(f.originalname, 'latin1').toString('utf8')), mtime: Number(meta[i]?.lastModified) || i }));
+  if (!files.length) throw new UserError('No llegó ninguna imagen');
+  const scene = Number(req.body.scene) || null;
+  if (scene && files.length === 1) files[0].name = `${scene}${path.extname(files[0].name)}`; // reemplazo de una escena concreta
+  try { res.json({ ...(await importImages(p.id, files, { via: scene ? 'reemplazo' : 'subida' })), project: view(projects.get(p.id)) }); }
+  finally { for (const f of files) fs.rm(f.path, { force: true }, () => {}); }
+}));
+app.post('/api/projects/:id/flow/watch', ah(async (req, res) => {
+  const p = flowProject(req);
+  if (req.body.stop) stopWatch(p.id, 'detenida por el usuario');
+  else startWatch(p.id, req.body.folder);
+  res.json(view(projects.get(p.id)));
+}));
+app.post('/api/projects/:id/flow/swap', ah(async (req, res) => {
+  const p = flowProject(req);
+  swapScenes(p, Number(req.body.a), Number(req.body.b));
+  res.json(view(p));
+}));
+app.post('/api/projects/:id/flow/clear', ah(async (req, res) => {
+  const p = flowProject(req);
+  clearScene(p, Number(req.body.n));
+  res.json(view(p));
+}));
+app.get('/api/projects/:id/flow/check', ah(async (req, res) => res.json(completeness(loadProject(req)))));
 
 // Final
 app.get('/api/projects/:id/download', ah(async (req, res) => {

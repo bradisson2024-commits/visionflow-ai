@@ -21,7 +21,7 @@ const EN = {
   'Muestra': 'Sample', '¿Qué le cambiamos a la muestra?': 'What should we change in the sample?', 'Aplicar cambio': 'Apply change', 'Nombre': 'Name',
   'Guardar para próximos vídeos': 'Save for future videos', 'Muestras listas': 'Samples ready', 'Usar este personaje': 'Use this character',
   'Todo listo. Revisa y genera.': 'All set. Review and generate.', 'Revisa lo que va en tu vídeo y genéralo.': 'Review what goes into your video and generate it.',
-  'Revisar las imágenes antes de montar': 'Review images before assembling', 'Generar vídeo': 'Generate video', 'Título': 'Title',
+  'Revisar las imágenes antes de montar': 'Review images before assembling', '¿Quién crea las imágenes?': 'Who creates the images?', 'Automático con IA': 'Automatic with AI', '3 Clics crea todas las imágenes por ti (Gemini).': '3 Clics creates every image for you (Gemini).', 'Tú las creas en Flow con los prompts de 3 Clics y se importan solas desde tu carpeta de Descargas.': 'You create them in Flow with the 3 Clics prompts and they are imported automatically from your Downloads folder.', 'Generar vídeo': 'Generate video', 'Título': 'Title',
   'Resolución': 'Resolution', 'Relación de aspecto': 'Aspect ratio', 'Música de fondo': 'Background music',
   'GENERANDO': 'GENERATING', 'REVISIÓN': 'REVIEW', 'ERROR': 'ERROR', 'LISTO': 'READY', 'Tiempo': 'Time', 'Escenas preparadas': 'Scenes prepared', 'En proceso': 'In progress', 'Completadas': 'Completed', 'Pendientes': 'Pending', 'Errores': 'Errors', 'Reintentar': 'Retry', 'Montar vídeo': 'Assemble video',
   'Tu vídeo está listo': 'Your video is ready', 'Hacer otro vídeo': 'Make another video', 'Descargar MP4': 'Download MP4', 'Publicar tu vídeo': 'Publish your video',

@@ -82,7 +82,9 @@ export async function runPipeline(pid) {
         // en cuanto hay escenas descritas, sin esperar a que termine el resto.
         const stop = await production(p, dir);
         if (stop === 'review') {
-          p.job.status = 'review'; p.job.pausedAt = Date.now(); p.job.message = 'Revisa las imágenes antes de montar';
+          p.job.status = 'review'; p.job.pausedAt = Date.now();
+          p.job.message = p.imageSource === 'flow' ? 'Crea las imágenes en Google Flow' : 'Revisa las imágenes antes de montar';
+          if (p.imageSource === 'flow') flowProgress(p);
           persist(p, true); return;
         }
         continue;
@@ -117,7 +119,7 @@ const STAGE_FN = {
     prog(0.2, 'Organizando los elementos del proyecto');
     if (!p.script?.trim()) throw new Error('El proyecto no tiene guion');
     if (!p.audio?.url) throw new Error('El proyecto no tiene narración. Genera la voz en el paso 1.');
-    if (!providers().image) throw new Error('No hay motor de imágenes configurado (GEMINI_API_KEY, OPENAI_API_KEY o FAL_KEY).');
+    if (!providers().image && p.imageSource !== 'flow') throw new Error('No hay motor de imágenes configurado (GEMINI_API_KEY, OPENAI_API_KEY o FAL_KEY).');
     if (!providers().llm) throw new Error('No hay modelo de texto configurado (GEMINI_API_KEY, ANTHROPIC_API_KEY u OPENAI_API_KEY).');
     for (const d of ['scenes', 'render']) fs.mkdirSync(path.join(dir, d), { recursive: true });
     const style = getStyle(p.styleId);
@@ -196,7 +198,18 @@ async function prepareCharacter(p, dir, prog) {
   const c = p.character;
   if (!c || c.mode === 'none') { prog(1, 'Sin personaje recurrente'); return null; }
   const style = getStyle(p.styleId);
-  if (!c.ref || !fs.existsSync(mediaPath(c.ref))) {
+  const hasRef = c.ref && fs.existsSync(mediaPath(c.ref));
+  if (!hasRef && p.imageSource === 'flow') {
+    // Con Google Flow no se genera la imagen aquí: basta la ficha escrita, que va dentro de cada prompt.
+    if (!c.sheet) {
+      prog(0.2, 'Creando el personaje a partir del guion');
+      const [opt] = await proposeCharacters({ script: p.script, styleName: style.name, title: p.title });
+      Object.assign(c, { name: c.name || opt.name, sheet: opt.sheet });
+    }
+    prog(1, `${c.name}: ficha lista`);
+    return c;
+  }
+  if (!hasRef) {
     prog(0.2, 'Creando el personaje a partir del guion');
     const [opt] = await proposeCharacters({ script: p.script, styleName: style.name, title: p.title });
     const f = path.join(dir, 'character', 'auto.png');
@@ -343,10 +356,11 @@ async function production(p, dir) {
   }, fail);
 
   // 4 · Imágenes en paralelo (el límite real de solicitudes simultáneas lo pone la cola del proveedor)
+  const flow = p.imageSource === 'flow';
   const limiter = imageLimiter();
   const tImg = Date.now();
-  const bg = liveOf(p.id).clips;
-  const workers = Array.from({ length: limiter.max }, async () => {
+  // Con Google Flow las imágenes las crea el usuario fuera: aquí solo se preparan escenas y prompts.
+  const workers = flow ? [] : Array.from({ length: limiter.max }, async () => {
     for (;;) {
       if (fatal) return;
       const s = ready.shift();
@@ -360,10 +374,7 @@ async function production(p, dir) {
         await generateSceneImage(p, s, { quiet: true });
         if (!M.firstImageMs) M.firstImageMs = Date.now() - p.job.startedAt;
         // Montaje adelantado: el clip de esta escena se renderiza ya, mientras siguen las imágenes.
-        const i = s.n - 1;
-        const job = clipSlot(() => renderSceneClip({ scenes, i, total: p.audio.duration, aspect: p.format, image: mediaPath(s.image), workDir: path.join(dir, 'render', 'tmp') }))
-          .catch(e => console.log(`[montaje adelantado] escena ${s.n}:`, e.message)).finally(() => bg.delete(job));
-        bg.add(job);
+        prerenderClip(p, s);
       } catch (e) {
         s.status = 'error'; s.error = e.message.slice(0, 300);
         if (e.quotaZero || e.status === 401 || e.status === 403) fail(e);
@@ -378,6 +389,11 @@ async function production(p, dir) {
   refresh();
   if (fatal) throw fatal;
 
+  if (flow) {
+    if (stage('character').status !== 'done') mark('character', { status: 'done' }, true);
+    mark('images', { status: 'running' });
+    return 'review';
+  }
   const failed = scenes.filter(s => s.status !== 'done');
   if (failed.length) throw new Error(`${failed.length} imágenes no se pudieron generar (escenas ${failed.map(s => s.n).slice(0, 10).join(', ')}). Último error: ${failed[0].error || ''}`);
   if (stage('character').status !== 'done') mark('character', { status: 'done' }, true);
@@ -390,6 +406,31 @@ function logMetrics(p) {
   console.log(`[métricas ${p.id}] escenas ${m.scenes} · división ${s(m.splitMs)} · biblia ${s(m.bibleMs)} · descripción ${s(m.planMs)} (${m.planBatches} lotes) · ` +
     `1.ª imagen a los ${s(m.firstImageMs)} · imágenes ${s(m.imagesMs)} (máx. ${m.imageConcurrency?.peak} simultáneas, ${m.imageConcurrency?.rateLimited} avisos 429, media ${s(m.imageConcurrency?.avgMs)}) · ` +
     `montaje ${s(m.montageMs)} (${m.clipsReused ?? 0} clips adelantados) · total ${s(m.totalMs)}`);
+}
+
+/** Montaje adelantado: el clip de esta escena se renderiza ya en segundo plano. */
+const clipChains = new Map();
+export function prerenderClip(p, s) {
+  const image = s.image && mediaPath(s.image);
+  if (!image) return;
+  const bg = liveOf(p.id).clips, key = `${p.id}:${s.n}`;
+  // Si la escena cambia de imagen mientras su clip anterior se renderiza, el nuevo espera (mismo archivo de salida).
+  const prev = clipChains.get(key) || Promise.resolve();
+  const job = prev.then(() => clipSlot(() => renderSceneClip({ scenes: p.scenes, i: s.n - 1, total: p.audio.duration, aspect: p.format, image, workDir: path.join(projectDir(p.id), 'render', 'tmp') })))
+    .catch(e => console.log(`[montaje adelantado] escena ${s.n}:`, e.message)).finally(() => { bg.delete(job); if (clipChains.get(key) === job) clipChains.delete(key); });
+  clipChains.set(key, job);
+  bg.add(job);
+}
+
+/** Progreso de la etapa de imágenes mientras se esperan las imágenes de Google Flow. */
+export function flowProgress(p) {
+  const st = p.job?.stages.find(s => s.key === 'images');
+  if (!st || st.status === 'done') return;
+  const total = p.scenes.length, done = p.scenes.filter(s => s.status === 'done' && s.image).length;
+  Object.assign(st, { status: 'running', progress: total ? done / total : 0, detail: `Esperando imágenes de Google Flow · ${done} de ${total}` });
+  p.job.current = 'images';
+  p.job.counts = { ...(p.job.counts || {}), done, pending: total - done, running: 0, errors: 0 };
+  recompute(p);
 }
 
 /** Genera (o regenera) la imagen de una escena. */

@@ -698,7 +698,12 @@ function viewReview() {
     </div>
     <div class="spacer"></div>
     <div class="panel"><div class="panel-title">${t('Música de fondo')} <span class="pill">opcional</span></div><div id="music"></div></div>
-    <div class="panel"><label class="toggle"><input type="checkbox" id="rev" ${p.reviewImages ? 'checked' : ''}><span class="sw"></span><span><b>${t('Revisar las imágenes antes de montar')}</b><br><span class="small muted">Se generan las imágenes y podrás corregir cualquier escena antes del montaje final.</span></span></label></div>
+    <div class="panel"><div class="panel-title">${t('¿Quién crea las imágenes?')}</div>
+      <div class="grid-2" id="img-src">
+        <button class="choice" data-src="auto"><span><span class="t">${t('Automático con IA')}</span><br><span class="s">${t('3 Clics crea todas las imágenes por ti (Gemini).')}</span></span></button>
+        <button class="choice" data-src="flow"><span><span class="t">Google Flow</span><br><span class="s">${t('Tú las creas en Flow con los prompts de 3 Clics y se importan solas desde tu carpeta de Descargas.')}</span></span></button>
+      </div></div>
+    <div class="panel" id="rev-panel"><label class="toggle"><input type="checkbox" id="rev" ${p.reviewImages ? 'checked' : ''}><span class="sw"></span><span><b>${t('Revisar las imágenes antes de montar')}</b><br><span class="small muted">Se generan las imágenes y podrás corregir cualquier escena antes del montaje final.</span></span></label></div>
     <div class="actions"><a class="btn btn-ghost" href="#/p/${p.id}/2">${icon('arrowL')} ${t('Atrás')}</a><button class="btn btn-primary btn-lg" id="gen">${icon('sparkle')} ${t('Generar vídeo')}</button></div>
   </div>`;
   const drawMusic = () => {
@@ -711,9 +716,16 @@ function viewReview() {
   };
   drawMusic();
   $('#rev').onchange = e => patch({ reviewImages: e.target.checked });
+  let src = p.imageSource || (S.config.providers?.image ? 'auto' : 'flow');
+  const drawSrc = () => {
+    $$('#img-src [data-src]').forEach(b => b.classList.toggle('selected', b.dataset.src === src));
+    $('#rev-panel').hidden = src === 'flow'; // con Flow la revisión es siempre manual
+  };
+  $$('#img-src [data-src]').forEach(b => b.onclick = () => { src = b.dataset.src; drawSrc(); patch({ imageSource: src }); });
+  drawSrc();
   $('#gen').onclick = () => safe(async () => {
     $('#gen').disabled = true;
-    try { S.project = await api.post(`/api/projects/${p.id}/generate`, { reviewImages: $('#rev').checked }); go(`#/p/${p.id}/gen`); }
+    try { S.project = await api.post(`/api/projects/${p.id}/generate`, { reviewImages: $('#rev').checked, imageSource: src }); go(`#/p/${p.id}/gen`); }
     finally { if ($('#gen')) $('#gen').disabled = false; }
   });
 }
@@ -737,6 +749,7 @@ function viewGenerate() {
       <div class="gen-stats small muted" id="gen-stats"></div>
       <div id="gen-extra"></div>
     </div>
+    <div id="flow-panel"></div>
     <div class="gen-layout">
       <div class="card stages" id="stages"></div>
       <div class="card" style="padding:16px"><div class="panel-title"><span>${t('Escenas')} <span class="muted" id="scn"></span></span><span class="small muted" id="grid-hint"></span></div>
@@ -756,7 +769,7 @@ function viewGenerate() {
     const [cls, txt] = { running: ['run', 'GENERANDO'], review: ['rev', 'REVISIÓN'], error: ['err', 'ERROR'], done: ['ok', 'LISTO'] }[j.status] || ['run', 'GENERANDO'];
     badge.className = `badge ${cls}`; badge.textContent = t(txt);
     const cur = j.stages.find(s => s.key === j.current);
-    $('#now').innerHTML = j.status === 'running' ? `<span class="spin"></span>${esc(stageHeadline(cur, p))}` : j.status === 'review' ? `${icon('image').replace('<svg', '<svg width="20" height="20"')} Revisa las imágenes antes de montar` : j.status === 'error' ? `${icon('alert').replace('<svg', '<svg width="20" height="20" style="color:var(--red)"')} La generación se ha detenido` : 'Completado';
+    $('#now').innerHTML = j.status === 'running' ? `<span class="spin"></span>${esc(stageHeadline(cur, p))}` : j.status === 'review' ? `${icon('image').replace('<svg', '<svg width="20" height="20"')} ${p.imageSource === 'flow' ? 'Crea las imágenes en Google Flow' : 'Revisa las imágenes antes de montar'}` : j.status === 'error' ? `${icon('alert').replace('<svg', '<svg width="20" height="20" style="color:var(--red)"')} La generación se ha detenido` : 'Completado';
     $('#msg').textContent = j.status === 'error' ? '' : j.message || '';
     const scenes = p.scenes || [];
     const doneN = scenes.filter(s => s.status === 'done').length;
@@ -773,19 +786,28 @@ function viewGenerate() {
       <span class="grow">${t(s.label)}${s.status === 'running' || s.status === 'error' ? `<span class="sd">${esc(s.detail || '')}</span>` : ''}</span>${s.status === 'running' ? `<span class="pp">${Math.round((s.progress || 0) * 100)}%</span>` : ''}</div>`).join('');
     const extra = $('#gen-extra');
     if (j.status === 'error') extra.innerHTML = `<div class="status err">${icon('alert', 'ico')}<div class="grow">${esc(j.error)}</div><button class="btn btn-primary" id="retry">${icon('refresh')} ${t('Reintentar')}</button></div>`;
+    else if (j.status === 'review' && p.imageSource === 'flow') {
+      const missing = scenes.filter(s => s.status !== 'done' || !s.image).map(s => s.n);
+      extra.innerHTML = `<div class="status" style="border-color:${missing.length ? 'rgba(245,158,11,.4)' : 'rgba(34,197,94,.45)'}"><div class="grow">${missing.length
+        ? `Faltan imágenes en ${missing.length} ${missing.length === 1 ? 'escena' : 'escenas'}: <span class="muted">${missing.slice(0, 15).join(', ')}${missing.length > 15 ? '…' : ''}</span>`
+        : `${icon('check').replace('<svg', '<svg width="16" height="16" style="display:inline;vertical-align:-3px;color:var(--green)"')} Las ${scenes.length} escenas tienen imagen. Revisa el orden en la cuadrícula y monta el vídeo.`}</div>
+        <button class="btn btn-primary" id="assemble" ${missing.length ? 'disabled' : ''}>${icon('film')} ${t('Montar vídeo')}</button></div>`;
+    }
     else if (j.status === 'review') extra.innerHTML = `<div class="status" style="border-color:rgba(245,158,11,.4)"><div class="grow">Pulsa una escena para ver su texto y su prompt, y regenerarla si no corresponde. Cuando todo esté bien, monta el vídeo.</div><button class="btn btn-primary" id="assemble" ${scenes.some(s => s.status !== 'done') ? 'disabled' : ''}>${icon('film')} ${t('Montar vídeo')}</button></div>`;
     else extra.innerHTML = '';
     $('#retry') && ($('#retry').onclick = () => safe(async () => { S.project = await api.post(`/api/projects/${p.id}/retry`); update(S.project); poll(); }));
     $('#assemble') && ($('#assemble').onclick = () => safe(async () => { S.project = await api.post(`/api/projects/${p.id}/assemble`); update(S.project); poll(); }));
     $('#grid-hint').textContent = j.status === 'review' ? 'Pulsa una escena para revisarla' : doneN ? 'Pulsa una imagen para verla' : '';
+    drawFlow(p);
     drawGrid(p);
     tickElapsed();
     if (j.status === 'done') { stopPoll(); setTimeout(() => go(`#/p/${p.id}/done`), 900); }
   };
-  const poll = () => startLive(p => { update(p); if (p.job.status !== 'running' && !p.scenes?.some(s => s.status === 'running')) stopPoll(); });
+  const waitingFlow = p => p.imageSource === 'flow' && p.job.status === 'review';
+  const poll = () => startLive(p => { update(p); if (p.job.status !== 'running' && !waitingFlow(p) && !p.scenes?.some(s => s.status === 'running')) stopPoll(); });
   S.genUpdate = update; S.genPoll = poll;
   update(p);
-  if (p.job.status === 'running' || p.scenes?.some(s => s.status === 'running')) poll();
+  if (p.job.status === 'running' || waitingFlow(p) || p.scenes?.some(s => s.status === 'running')) poll();
 }
 
 function stageHeadline(stage, p) {
@@ -825,6 +847,7 @@ function drawGrid(p) {
 function openScene(n) {
   const p = S.project, s = p.scenes.find(x => x.n === n);
   if (!s) return;
+  if (p.imageSource === 'flow' && p.job.status === 'review') return openFlowScene(n);
   const editable = p.job.status === 'review' || p.job.status === 'error';
   if (!editable) {
     if (s.status === 'done') lightbox(s.image, `<b>Escena ${s.n}</b> · ${fmtClock(s.start)}–${fmtClock(s.end)}<br>«${esc(s.text)}»`);
@@ -844,6 +867,148 @@ function openScene(n) {
       S.project = await api.post(`/api/projects/${p.id}/scenes/${n}/regenerate`, { prompt: $('#sp', m).value });
       closeModal(); S.genUpdate?.(S.project); S.genPoll?.();
     });
+  }, 'wide');
+}
+
+// ══════════════════════════════════════════════════════
+// GOOGLE FLOW · prompts para copiar + importación automática de las imágenes
+// ══════════════════════════════════════════════════════
+const FLOW_URL = 'https://labs.google/fx/tools/flow';
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+  }
+}
+const sceneHasImage = s => s.status === 'done' && s.image;
+/** Siguiente escena para copiar: la primera sin imagen después de la última copiada (o la primera sin imagen). */
+function nextFlowScene(p) {
+  const empty = p.scenes.filter(s => !sceneHasImage(s));
+  return empty.find(s => s.n > (S.flowCopied || 0)) || empty[0] || null;
+}
+const RESULT_LABEL = { ok: ['green', 'Importada'], duplicate: ['', 'Duplicada'], invalid: ['coral', 'No válida'], extra: ['', 'Sobrante'], swap: ['', 'Orden'], clear: ['', 'Quitada'] };
+
+async function flowUpload(files, scene) {
+  const p = S.project;
+  const list = [...files].filter(f => /\.(png|jpe?g|webp)$/i.test(f.name) || /^image\//.test(f.type));
+  if (!list.length) return toast('No hay imágenes PNG, JPG o WEBP en lo que has elegido', true);
+  list.sort((a, b) => a.lastModified - b.lastModified || a.name.localeCompare(b.name, 'es', { numeric: true }));
+  const fd = new FormData();
+  list.forEach(f => fd.append('files', f, f.name));
+  fd.append('meta', JSON.stringify(list.map(f => ({ name: f.name, lastModified: f.lastModified }))));
+  if (scene) fd.append('scene', scene);
+  const st = $('#fl-upload-st'); if (st) st.innerHTML = `<span class="spin"></span> Importando ${list.length} ${list.length === 1 ? 'imagen' : 'imágenes'}…`;
+  try {
+    const r = await api.post(`/api/projects/${p.id}/flow/import`, fd);
+    S.project = r.project; S.genUpdate?.(S.project);
+    const ok = r.results.filter(x => x.result === 'ok').length, dup = r.results.filter(x => x.result === 'duplicate').length;
+    toast(`${ok} ${ok === 1 ? 'imagen importada' : 'imágenes importadas'}${dup ? ` · ${dup} duplicadas` : ''}${r.missing.length ? ` · faltan ${r.missing.length}` : ' · ¡todas las escenas tienen imagen!'}`);
+  } finally { if ($('#fl-upload-st')) $('#fl-upload-st').textContent = ''; }
+}
+
+function drawFlow(p) {
+  const box = $('#flow-panel'); if (!box) return;
+  if (p.imageSource !== 'flow' || p.job.status !== 'review' || !p.scenes?.length) { box.innerHTML = ''; box.dataset.built = ''; return; }
+  const scenes = p.scenes, total = scenes.length;
+  if (!box.dataset.built) {
+    box.dataset.built = '1';
+    const ch = p.character?.mode !== 'none' && p.character?.ref ? p.character : null;
+    box.innerHTML = `<div class="card flow-card">
+      <div class="panel-title"><span>${icon('image').replace('<svg', '<svg width="18" height="18" style="display:inline;vertical-align:-3px;margin-right:6px"')}Imágenes con Google Flow</span><span class="pill" id="fl-count"></span></div>
+      <ol class="flow-steps">
+        <li><div class="grow"><b>Abre Google Flow</b> e inicia sesión con tu cuenta de Google. Elige formato <b>${p.format === '9:16' ? 'vertical 9:16' : 'horizontal 16:9'}</b> y <b>1 imagen por prompt</b>.</div>
+          <a class="btn btn-sm" href="${FLOW_URL}" target="_blank" rel="noopener">${icon('arrowR')} Abrir Google Flow</a></li>
+        ${ch ? `<li><div class="grow"><b>Personaje:</b> descarga su imagen y añádela en Flow como referencia (ingrediente) para que salga siempre igual.</div>
+          <a class="btn btn-sm" href="${ch.ref}" download="personaje-${esc((ch.name || 'ref').replace(/[^\w-]+/g, '-'))}.png">${icon('download')} Imagen del personaje</a></li>` : ''}
+        <li><div class="grow"><b>Importación automática:</b> 3 Clics vigila la carpeta donde se guardan tus descargas y coloca cada imagen nueva en su escena.
+          <div class="row" style="flex-wrap:wrap;margin-top:8px;gap:8px"><input class="field" id="fl-folder" style="flex:1;min-width:220px" placeholder="Carpeta de descargas" value="${esc(p.flowWatch?.folder || p.flow?.folder || '')}">
+          <button class="btn btn-sm" id="fl-watch"></button></div>
+          <div class="small" id="fl-watch-st" style="margin-top:6px"></div></div></li>
+        <li><div class="grow"><b>Copia el prompt</b>, pégalo en Flow, genera la imagen y pulsa <b>Descargar</b>. Repite con el siguiente: van en orden.</div>
+          <button class="btn btn-primary btn-sm" id="fl-next"></button></li>
+      </ol>
+      <label class="dropzone" id="fl-drop" style="padding:16px;margin-top:14px">${icon('upload')}
+        <div class="small"><b>¿Ya tienes las imágenes?</b> Arrástralas aquí todas a la vez, o pulsa para elegirlas. <span class="muted">Se ordenan solas: por número en el nombre (1.png, escena-2.jpg…) o por orden de descarga.</span></div>
+        <input type="file" id="fl-files" accept="image/png,image/jpeg,image/webp" multiple hidden></label>
+      <div class="row" style="flex-wrap:wrap;margin-top:8px;gap:8px"><button class="btn btn-sm btn-ghost" id="fl-dir">${icon('folder')} Importar una carpeta entera</button><input type="file" id="fl-dir-in" webkitdirectory multiple hidden><span class="small muted" id="fl-upload-st"></span></div>
+      <details class="flow-list" id="fl-list-d"><summary><b>Todos los prompts</b> <span class="muted small">(${total})</span></summary>
+        <div class="row" style="flex-wrap:wrap;gap:8px;margin:10px 0"><button class="btn btn-sm" id="fl-copy-all">${icon('copy')} Copiar todos</button>
+          <a class="btn btn-sm" href="/api/projects/${p.id}/flow/prompts.txt">${icon('download')} Descargar lista (.txt)</a></div>
+        <div class="flow-prompts" id="fl-prompts">${scenes.map(s => `<div class="fp" data-fp="${s.n}"><span class="fn">${s.n}</span><div class="grow"><div class="small">«${esc(s.text.slice(0, 140))}${s.text.length > 140 ? '…' : ''}»</div><div class="small muted fpp">${esc((s.prompt || '').slice(0, 160))}…</div></div><button class="btn btn-sm" data-cp="${s.n}" title="Copiar prompt">${icon('copy')}</button></div>`).join('')}</div>
+      </details>
+      <div class="flow-log small" id="fl-log"></div>
+    </div>`;
+    const drop = $('#fl-drop');
+    $('#fl-files').onchange = e => safe(() => flowUpload(e.target.files)).finally(() => { e.target.value = ''; });
+    $('#fl-dir').onclick = () => $('#fl-dir-in').click();
+    $('#fl-dir-in').onchange = e => safe(() => flowUpload(e.target.files)).finally(() => { e.target.value = ''; });
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add('drag'); };
+    drop.ondragleave = () => drop.classList.remove('drag');
+    drop.ondrop = e => { e.preventDefault(); drop.classList.remove('drag'); safe(() => flowUpload(e.dataTransfer.files)); };
+    $('#fl-watch').onclick = () => safe(async () => {
+      const on = S.project.flowWatch?.active;
+      S.project = await api.post(`/api/projects/${p.id}/flow/watch`, on ? { stop: true } : { folder: $('#fl-folder').value });
+      if ($('#fl-folder') && S.project.flowWatch?.folder) $('#fl-folder').value = S.project.flowWatch.folder;
+      S.genUpdate?.(S.project);
+    });
+    const copyScene = async n => {
+      const s = S.project.scenes.find(x => x.n === n);
+      await copyText(s.prompt || ''); S.flowCopied = n;
+      toast(`Prompt de la escena ${n} copiado. Pégalo en Google Flow.`);
+      drawFlow(S.project);
+    };
+    $('#fl-next').onclick = () => { const s = nextFlowScene(S.project); if (s) copyScene(s.n); };
+    $('#fl-prompts').onclick = e => { const b = e.target.closest('[data-cp]'); if (b) copyScene(Number(b.dataset.cp)); };
+    $('#fl-copy-all').onclick = async () => { await copyText(S.project.scenes.map(s => `ESCENA ${s.n}\n${s.prompt || ''}`).join('\n\n')); toast(`${total} prompts copiados`); };
+    if (!$('#fl-folder').value) api.get('/api/flow/default-folder').then(r => { if ($('#fl-folder') && !$('#fl-folder').value) $('#fl-folder').value = r.folder; }).catch(() => {});
+  }
+  // Partes que cambian
+  const done = scenes.filter(sceneHasImage).length;
+  $('#fl-count').textContent = `${done} de ${total} imágenes`;
+  $('#fl-count').className = `pill ${done === total ? 'green' : ''}`;
+  const w = p.flowWatch;
+  $('#fl-watch').innerHTML = w?.active ? `${icon('x')} Detener` : `${icon('folder')} Vigilar esta carpeta`;
+  $('#fl-watch').className = `btn btn-sm ${w?.active ? '' : 'btn-primary'}`;
+  $('#fl-folder').disabled = !!w?.active;
+  $('#fl-watch-st').innerHTML = w?.active
+    ? `<span class="pill green"><span class="spin" style="width:10px;height:10px;border-width:2px"></span> Vigilando</span> <span class="muted">Las imágenes que descargues desde ahora se importarán solas${w.imported ? ` · ${w.imported} importadas` : ''}.</span>${w.error ? `<div style="color:var(--red)">${esc(w.error)}</div>` : ''}`
+    : done === total ? '<span class="muted">Todas las escenas tienen imagen.</span>' : '<span class="muted">Pulsa «Vigilar esta carpeta» antes de empezar a descargar.</span>';
+  const next = nextFlowScene(p);
+  $('#fl-next').innerHTML = next ? `${icon('copy')} Copiar prompt · escena ${next.n}` : `${icon('check')} Todas tienen imagen`;
+  $('#fl-next').disabled = !next;
+  scenes.forEach(s => { const el = $(`[data-fp="${s.n}"]`); if (el) { el.classList.toggle('ok', !!sceneHasImage(s)); el.classList.toggle('cur', s.n === S.flowCopied); } });
+  const log = (p.flow?.log || []).slice(0, 6);
+  $('#fl-log').innerHTML = log.length ? `<div class="muted" style="margin:12px 0 6px">Últimos movimientos</div>${log.map(e => { const [c, l] = RESULT_LABEL[e.result] || ['', e.result];
+    return `<div class="row" style="gap:8px;margin:3px 0"><span class="pill ${c}">${l}</span><span class="grow">${esc(e.name || '')}${e.name && e.note ? ' → ' : ''}<span class="muted">${esc(e.note || '')}</span></span><span class="dim">${new Date(e.at).toLocaleTimeString()}</span></div>`; }).join('')}` : '';
+}
+
+function openFlowScene(n) {
+  const p = S.project, s = p.scenes.find(x => x.n === n), total = p.scenes.length;
+  openModal(`<h2>Escena ${s.n} <span class="small muted">${fmtClock(s.start)}–${fmtClock(s.end)} · ${s.duration.toFixed(1)} s</span></h2>
+    <div class="grid-2" style="margin-top:14px;align-items:start">
+      <div>${sceneHasImage(s) ? `<img src="${s.image}" alt="" style="border-radius:12px;width:100%">
+          <div class="small muted" style="margin-top:6px">${esc(s.originalName || '')}${s.importedAt ? ` · importada ${new Date(s.importedAt).toLocaleString()}` : ''}${s.imgW ? ` · ${s.imgW}×${s.imgH}` : ''}</div>
+          ${s.aspectWarn ? `<div class="small" style="color:var(--amber, #f59e0b);margin-top:4px">${esc(s.aspectWarn)}</div>` : ''}`
+        : `<div class="notice">Esta escena aún no tiene imagen. Copia su prompt, créala en Google Flow y descárgala (o súbela aquí).</div>`}</div>
+      <div><label class="label">Texto narrado</label><div class="notice" style="color:var(--text)">«${esc(s.text)}»</div>
+        <div class="spacer"></div><label class="label">Prompt para Google Flow</label>
+        <div class="copy-field"><textarea class="field" rows="8" readonly>${esc(s.prompt || '')}</textarea><button class="btn btn-sm" id="fs-copy">${icon('copy')} Copiar</button></div></div>
+    </div>
+    <div class="row wrap" style="gap:8px;margin-top:14px">
+      <label class="btn">${icon('upload')} ${sceneHasImage(s) ? 'Reemplazar imagen' : 'Subir imagen'}<input type="file" id="fs-file" accept="image/png,image/jpeg,image/webp" hidden></label>
+      ${sceneHasImage(s) ? `<button class="btn btn-ghost" id="fs-clear">${icon('x')} Quitar imagen</button>` : ''}
+      <span class="row" style="gap:6px"><span class="small muted">Intercambiar con la escena</span><input class="field" id="fs-swap-n" type="number" min="1" max="${total}" style="width:84px" value="${n < total ? n + 1 : n - 1}"><button class="btn btn-sm" id="fs-swap">${icon('refresh')} Intercambiar</button></span>
+    </div>
+    <div class="actions"><button class="btn btn-ghost" id="fs-prev" ${n <= 1 ? 'disabled' : ''}>${icon('chevL')} Anterior</button><button class="btn btn-ghost" id="fs-next" ${n >= total ? 'disabled' : ''}>Siguiente ${icon('chevR')}</button><button class="btn btn-primary" id="fs-close">Cerrar</button></div>`, m => {
+    const after = proj => { S.project = proj; S.genUpdate?.(S.project); openFlowScene(n); };
+    $('#fs-close', m).onclick = closeModal;
+    $('#fs-prev', m).onclick = () => openFlowScene(n - 1);
+    $('#fs-next', m).onclick = () => openFlowScene(n + 1);
+    $('#fs-copy', m).onclick = async () => { await copyText(s.prompt || ''); S.flowCopied = n; toast(`Prompt de la escena ${n} copiado`); };
+    $('#fs-file', m).onchange = e => safe(async () => { await flowUpload(e.target.files, n); openFlowScene(n); });
+    $('#fs-clear', m) && ($('#fs-clear', m).onclick = () => safe(async () => after(await api.post(`/api/projects/${p.id}/flow/clear`, { n }))));
+    $('#fs-swap', m).onclick = () => safe(async () => after(await api.post(`/api/projects/${p.id}/flow/swap`, { a: n, b: Number($('#fs-swap-n', m).value) })));
   }, 'wide');
 }
 
