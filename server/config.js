@@ -27,6 +27,7 @@ export const cfg = {
   geminiBase: env('GEMINI_API_BASE', 'https://generativelanguage.googleapis.com'),
   geminiTextModel: env('GEMINI_TEXT_MODEL', 'gemini-3.8-flash'),
   geminiImageModel: env('GEMINI_IMAGE_MODEL', 'gemini-3.1-flash-image'),
+  geminiTtsModel: env('GEMINI_TTS_MODEL', 'gemini-2.5-flash-preview-tts'),
   llmProvider: env('LLM_PROVIDER'),
 
   falKey: env('FAL_KEY'),
@@ -48,7 +49,7 @@ const pick = (forced, order) => (forced && HAS[forced]?.() ? forced : order.find
 export function providers() {
   return {
     llm: pick(cfg.llmProvider, ['anthropic', 'gemini', 'openai']),
-    tts: [cfg.elevenKey && 'elevenlabs', cfg.openaiKey && 'openai'].filter(Boolean),
+    tts: [cfg.geminiKey && 'gemini', cfg.elevenKey && 'elevenlabs', cfg.openaiKey && 'openai'].filter(Boolean),
     stt: cfg.elevenKey ? 'elevenlabs' : cfg.openaiKey ? 'openai' : null,
     image: pick(cfg.imageProvider, ['gemini', 'openai', 'fal']),
   };

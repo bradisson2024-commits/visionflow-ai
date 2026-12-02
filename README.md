@@ -23,8 +23,8 @@ npm start               # http://localhost:3000
 | Función | Proveedor | Variable |
 |---|---|---|
 | Guion, escenas, prompts, personajes, metadatos | Anthropic (Claude) · Gemini · OpenAI | `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` |
-| Voz (TTS) con muestras | ElevenLabs · alternativa: OpenAI TTS | `ELEVENLABS_API_KEY` / `OPENAI_API_KEY` |
-| Transcripción con tiempos por palabra | ElevenLabs Scribe · alternativa: Whisper | `ELEVENLABS_API_KEY` / `OPENAI_API_KEY` |
+| Voz (TTS) con muestras | Gemini (30 voces, gratis con límite) · ElevenLabs · OpenAI TTS | `GEMINI_API_KEY` / `ELEVENLABS_API_KEY` / `OPENAI_API_KEY` |
+| Transcripción con tiempos por palabra (si no hay, se estiman) | ElevenLabs Scribe · alternativa: Whisper | `ELEVENLABS_API_KEY` / `OPENAI_API_KEY` |
 | Imágenes (con referencia de personaje) | Gemini (modelo «flash image» más reciente, detectado automáticamente) · OpenAI `gpt-image-1` · fal.ai | `GEMINI_API_KEY` / `OPENAI_API_KEY` / `FAL_KEY` |
 
 La voz «Candela» se preselecciona si existe una voz con ese nombre en tu cuenta de ElevenLabs (`DEFAULT_VOICE_NAME`).

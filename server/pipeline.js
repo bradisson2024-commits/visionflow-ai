@@ -117,8 +117,13 @@ const STAGE_FN = {
       words = JSON.parse(fs.readFileSync(p.audio.transcriptFile, 'utf8')); source = 'transcripción del audio';
     } else if (providers().stt) {
       prog(0.2, 'Transcribiendo la narración con marcas de tiempo');
-      const t = await transcribe(file, p.language);
-      words = t.words; source = 'transcripción';
+      try {
+        const t = await transcribe(file, p.language);
+        words = t.words; source = 'transcripción';
+      } catch (e) {
+        if (!p.audio.chunks?.length) throw e;
+        console.log('[transcripción] no disponible, se estiman los tiempos:', e.message.slice(0, 160));
+      }
     }
     if (!words?.length) {
       if (!p.audio.chunks?.length) throw new Error('No hay transcripción disponible para sincronizar el audio');
