@@ -27,20 +27,27 @@ async function listModels() {
 const ver = n => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
 const EXCLUDE = /tts|audio|live|embed|robotics|computer|thinking|exp|learnlm|gemma/;
 
-export function pickModel(names, kind) {
-  let c;
-  if (kind === 'image') {
-    c = names.filter(n => /image/.test(n) && /flash/.test(n) && !/lite|preview/.test(n));
-    if (!c.length) c = names.filter(n => /image/.test(n) && /flash/.test(n));
-    if (!c.length) c = names.filter(n => /image/.test(n) && /gemini/.test(n));
-  } else {
-    c = names.filter(n => /^gemini-[\d.]+-flash$/.test(n));
-    if (!c.length) c = names.filter(n => /gemini/.test(n) && /flash/.test(n) && !/image|lite/.test(n) && !EXCLUDE.test(n));
-    if (!c.length) c = names.filter(n => /gemini/.test(n) && !/image/.test(n) && !EXCLUDE.test(n));
+/** Modelos candidatos ordenados de mejor a peor para cada tipo. */
+export function rankModels(names, kind) {
+  const tiers = kind === 'image'
+    ? [n => /image/.test(n) && /flash/.test(n) && !/lite|preview/.test(n),
+       n => /image/.test(n) && /flash/.test(n),
+       n => /image/.test(n) && /gemini/.test(n)]
+    : [n => /^gemini-[\d.]+-flash$/.test(n),
+       n => /gemini/.test(n) && /flash/.test(n) && !/image|lite/.test(n) && !EXCLUDE.test(n),
+       n => /gemini/.test(n) && /flash-lite/.test(n) && !/image/.test(n) && !EXCLUDE.test(n),
+       n => /gemini/.test(n) && !/image/.test(n) && !EXCLUDE.test(n)];
+  const out = [];
+  for (const t of tiers) {
+    const c = names.filter(n => t(n) && !out.includes(n));
+    c.sort((a, b) => ver(b) - ver(a) || a.length - b.length);
+    out.push(...c);
   }
-  c.sort((a, b) => ver(b) - ver(a) || a.length - b.length);
-  return c[0] || null;
+  return out;
 }
+export const pickModel = (names, kind) => rankModels(names, kind)[0] || null;
+
+const BUSY = [429, 500, 502, 503, 504, 529];
 
 async function call(model, body) {
   return fetchRetry(`${cfg.geminiBase}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
@@ -53,17 +60,28 @@ export async function geminiGenerate(kind, body) {
   if (!cfg.geminiKey) throw new UserError('GEMINI_API_KEY no configurada');
   let model = resolved[kind] || (kind === 'image' ? cfg.geminiImageModel : cfg.geminiTextModel);
   let res;
-  try { res = await call(model, body); }
-  catch (e) {
-    const gone = e.status === 404 || (e.status === 400 && /model/i.test(e.message));
-    if (!gone) throw e;
-    const alt = pickModel(await listModels(), kind);
-    if (!alt || alt === model) throw new Error(`El modelo de Gemini «${model}» no está disponible para tu clave y no se encontró otro de tipo ${kind === 'image' ? 'imagen' : 'texto'}. ${e.message}`);
-    console.log(`[gemini] «${model}» no disponible → usando «${alt}»`);
-    model = alt;
-    res = await call(model, body);
+  const tried = [];
+  let cache = true; // un modelo retirado se sustituye para siempre; uno saturado solo para esta llamada
+  for (;;) {
+    tried.push(model);
+    try { res = await call(model, body); break; }
+    catch (e) {
+      const gone = e.status === 404 || (e.status === 400 && /model/i.test(e.message));
+      const busy = BUSY.includes(e.status);
+      if (!gone && !busy) throw e;
+      let names = [];
+      try { names = await listModels(); } catch { /* sin lista: no hay alternativa */ }
+      const alt = rankModels(names, kind).find(n => !tried.includes(n));
+      if (!alt || tried.length >= 4) {
+        if (busy) throw new Error(`Gemini está saturado ahora mismo (${e.status}). Es temporal: espera un minuto y vuelve a intentarlo.`);
+        throw new Error(`El modelo de Gemini «${model}» no está disponible para tu clave y no se encontró otro de tipo ${kind === 'image' ? 'imagen' : 'texto'}. ${e.message}`);
+      }
+      console.log(`[gemini] «${model}» ${busy ? `saturado (${e.status})` : 'no disponible'} → probando «${alt}»`);
+      if (busy) cache = false;
+      model = alt;
+    }
   }
-  resolved[kind] = model;
+  if (cache) resolved[kind] = model;
   const data = await res.json();
   const cand = data.candidates?.[0];
   if (!cand?.content?.parts?.length) {
