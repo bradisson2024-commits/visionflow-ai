@@ -150,6 +150,23 @@ export function promptsText(p) {
 // ── Vigilancia de carpeta ──────────────────────────────
 const watchers = new Map();
 
+/** Imágenes de la carpeta y de sus subcarpetas (hasta 2 niveles: las extensiones de Flow suelen guardar en Descargas/<subcarpeta>). */
+function listImages(folder, depth = 2) {
+  const out = [];
+  let entries;
+  try { entries = fs.readdirSync(folder, { withFileTypes: true }); } catch (e) { if (depth === 2) throw e; return out; }
+  for (const d of entries) {
+    if (d.name.startsWith('.') || d.name.startsWith('~') || d.name.startsWith('$')) continue;
+    const file = path.join(folder, d.name);
+    if (d.isDirectory()) { if (depth > 0) out.push(...listImages(file, depth - 1)); continue; }
+    if (PARTIAL.test(d.name) || !EXT.has(path.extname(d.name).toLowerCase())) continue;
+    let st;
+    try { st = fs.statSync(file); } catch { continue; }
+    if (st.isFile() && st.size > 0) out.push({ file, name: d.name, st });
+  }
+  return out;
+}
+
 export function watchStatus(pid) {
   const w = watchers.get(pid);
   return w ? { active: true, folder: w.folder, since: w.since, lastScan: w.lastScan, imported: w.imported, error: w.error || null } : null;
@@ -165,9 +182,7 @@ export function startWatch(pid, folder) {
   if (!p || !isFlowWaiting(p)) throw new UserError('El proyecto no está esperando imágenes de Google Flow');
   // Foto de lo que ya había en la carpeta: esos archivos se ignoran (solo entra lo que se descargue desde ahora).
   const seen = new Map();
-  for (const name of fs.readdirSync(folder)) {
-    try { const st = fs.statSync(path.join(folder, name)); if (st.isFile()) seen.set(path.join(folder, name), `${st.size}:${Math.round(st.mtimeMs)}`); } catch { /* archivo en uso */ }
-  }
+  for (const { file, st } of listImages(folder)) seen.set(file, `${st.size}:${Math.round(st.mtimeMs)}`);
   const w = { folder, since: Date.now(), lastScan: 0, imported: 0, sizes: new Map(), seen, busy: false };
   w.timer = setInterval(() => scan(pid, w), 1500);
   watchers.set(pid, w);
@@ -192,15 +207,10 @@ async function scan(pid, w) {
   try {
     const p = projects.get(pid);
     if (!p || !isFlowWaiting(p)) return stopWatch(pid, 'el proyecto ya no espera imágenes');
-    let names;
-    try { names = fs.readdirSync(w.folder); w.error = null; } catch (e) { w.error = `No se puede leer la carpeta: ${e.code || e.message}`; return; }
+    let files;
+    try { files = listImages(w.folder); w.error = null; } catch (e) { w.error = `No se puede leer la carpeta: ${e.code || e.message}`; return; }
     const ready = [];
-    for (const name of names) {
-      if (name.startsWith('.') || name.startsWith('~') || PARTIAL.test(name) || !EXT.has(path.extname(name).toLowerCase())) continue;
-      const file = path.join(w.folder, name);
-      let st;
-      try { st = fs.statSync(file); } catch { continue; }
-      if (!st.isFile() || st.size === 0) continue;
+    for (const { file, name, st } of files) {
       const sig = `${st.size}:${Math.round(st.mtimeMs)}`;
       if (w.seen.get(file) === sig) continue;
       // La descarga ha terminado cuando el tamaño no cambia entre dos revisiones.

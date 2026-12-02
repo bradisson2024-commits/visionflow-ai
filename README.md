@@ -93,7 +93,7 @@ Google Flow **no tiene API pública**, así que 3 Clics no se conecta a él ni l
 
 1. En el paso *Generar* elige **Google Flow** en «¿Quién crea las imágenes?». 3 Clics divide el guion en escenas y escribe un prompt por escena (con el estilo y la ficha del personaje), sin gastar cuota de imágenes.
 2. En la pantalla de generación: **Abrir Google Flow**, **Vigilar esta carpeta** (por defecto tu carpeta de Descargas) y **Copiar prompt · escena N**. Pegas el prompt en Flow, generas y pulsas *Descargar*.
-3. El servidor vigila la carpeta: cada imagen nueva que termina de descargarse (ignora `.crdownload` y lo que ya había en la carpeta) se coloca sola en su escena. Si el nombre empieza por un número (`7.png`, `escena-7.jpg`) va a esa escena; si no, a la primera escena vacía, en orden de descarga.
+3. El servidor vigila la carpeta (y sus subcarpetas, donde guardan las extensiones de descarga automática de Flow): cada imagen nueva que termina de descargarse (ignora `.crdownload` y lo que ya había en la carpeta) se coloca sola en su escena. Si el nombre empieza por un número (`7.png`, `escena-7.jpg`) va a esa escena; si no, a la primera escena vacía, en orden de descarga.
 4. También puedes arrastrar todas las imágenes de una vez o importar una carpeta entera.
 5. Se descartan duplicados (huella SHA-256) y archivos que no son imagen. Cada escena guarda nombre original, fecha de importación, huella, tamaño, su prompt y su texto narrado.
 6. En la cuadrícula puedes revisar el orden, reemplazar, quitar o intercambiar imágenes. «Montar vídeo» solo se activa cuando todas las escenas tienen imagen.

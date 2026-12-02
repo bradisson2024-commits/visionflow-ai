@@ -933,7 +933,7 @@ function drawFlow(p) {
         <input type="file" id="fl-files" accept="image/png,image/jpeg,image/webp" multiple hidden></label>
       <div class="row" style="flex-wrap:wrap;margin-top:8px;gap:8px"><button class="btn btn-sm btn-ghost" id="fl-dir">${icon('folder')} Importar una carpeta entera</button><input type="file" id="fl-dir-in" webkitdirectory multiple hidden><span class="small muted" id="fl-upload-st"></span></div>
       <details class="flow-list" id="fl-list-d"><summary><b>Todos los prompts</b> <span class="muted small">(${total})</span></summary>
-        <div class="row" style="flex-wrap:wrap;gap:8px;margin:10px 0"><button class="btn btn-sm" id="fl-copy-all">${icon('copy')} Copiar todos</button>
+        <div class="row" style="flex-wrap:wrap;gap:8px;margin:10px 0"><button class="btn btn-sm" id="fl-copy-all">${icon('copy')} Copiar todos (uno por línea)</button>
           <a class="btn btn-sm" href="/api/projects/${p.id}/flow/prompts.txt">${icon('download')} Descargar lista (.txt)</a></div>
         <div class="flow-prompts" id="fl-prompts">${scenes.map(s => `<div class="fp" data-fp="${s.n}"><span class="fn">${s.n}</span><div class="grow"><div class="small">«${esc(s.text.slice(0, 140))}${s.text.length > 140 ? '…' : ''}»</div><div class="small muted fpp">${esc((s.prompt || '').slice(0, 160))}…</div></div><button class="btn btn-sm" data-cp="${s.n}" title="Copiar prompt">${icon('copy')}</button></div>`).join('')}</div>
       </details>
@@ -960,7 +960,8 @@ function drawFlow(p) {
     };
     $('#fl-next').onclick = () => { const s = nextFlowScene(S.project); if (s) copyScene(s.n); };
     $('#fl-prompts').onclick = e => { const b = e.target.closest('[data-cp]'); if (b) copyScene(Number(b.dataset.cp)); };
-    $('#fl-copy-all').onclick = async () => { await copyText(S.project.scenes.map(s => `ESCENA ${s.n}\n${s.prompt || ''}`).join('\n\n')); toast(`${total} prompts copiados`); };
+    // Un prompt por línea, en orden: el formato que piden las extensiones de Flow para generar en lote.
+    $('#fl-copy-all').onclick = async () => { await copyText(S.project.scenes.map(s => (s.prompt || '').replace(/\s+/g, ' ').trim()).join('\n')); toast(`${total} prompts copiados, uno por línea`); };
     if (!$('#fl-folder').value) api.get('/api/flow/default-folder').then(r => { if ($('#fl-folder') && !$('#fl-folder').value) $('#fl-folder').value = r.folder; }).catch(() => {});
   }
   // Partes que cambian
