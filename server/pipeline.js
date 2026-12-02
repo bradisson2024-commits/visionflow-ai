@@ -92,8 +92,8 @@ const STAGE_FN = {
     prog(0.2, 'Organizando los elementos del proyecto');
     if (!p.script?.trim()) throw new Error('El proyecto no tiene guion');
     if (!p.audio?.url) throw new Error('El proyecto no tiene narración. Genera la voz en el paso 1.');
-    if (!providers().image) throw new Error('No hay motor de imágenes configurado (OPENAI_API_KEY o FAL_KEY).');
-    if (!providers().llm) throw new Error('No hay modelo de texto configurado (ANTHROPIC_API_KEY u OPENAI_API_KEY).');
+    if (!providers().image) throw new Error('No hay motor de imágenes configurado (GEMINI_API_KEY, OPENAI_API_KEY o FAL_KEY).');
+    if (!providers().llm) throw new Error('No hay modelo de texto configurado (GEMINI_API_KEY, ANTHROPIC_API_KEY u OPENAI_API_KEY).');
     for (const d of ['scenes', 'render']) fs.mkdirSync(path.join(dir, d), { recursive: true });
     const style = getStyle(p.styleId);
     p.render = { styleId: style.id, styleName: style.name, stylePrompt: style.prompt, spi: p.secondsPerImage, aspect: p.format, resolution: '1080p' };

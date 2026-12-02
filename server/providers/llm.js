@@ -2,13 +2,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cfg, providers, UserError } from '../config.js';
 import { fetchRetry, extractJson } from './http.js';
+import { geminiGenerate, textOf, filePart } from './gemini.js';
 
 const mime = f => ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }[path.extname(f).toLowerCase()] || 'image/png');
 
 /** Llama al modelo de texto configurado. images: rutas locales para visión. */
 export async function complete({ system = '', prompt, maxTokens = 4000, temperature = 0.8, images = [] }) {
   const p = providers().llm;
-  if (!p) throw new UserError('No hay proveedor de texto configurado (ANTHROPIC_API_KEY u OPENAI_API_KEY).', 503);
+  if (!p) throw new UserError('No hay proveedor de texto configurado (GEMINI_API_KEY, ANTHROPIC_API_KEY u OPENAI_API_KEY).', 503);
+  if (p === 'gemini') {
+    const parts = await geminiGenerate(cfg.geminiTextModel, {
+      ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+      contents: [{ role: 'user', parts: [...images.map(filePart), { text: prompt }] }],
+      // Los modelos con razonamiento consumen tokens de salida al pensar: se deja margen.
+      generationConfig: { temperature, maxOutputTokens: Math.min(65536, maxTokens + 8192) },
+    });
+    return textOf(parts);
+  }
   if (p === 'anthropic') {
     const content = [
       ...images.map(f => ({ type: 'image', source: { type: 'base64', media_type: mime(f), data: fs.readFileSync(f).toString('base64') } })),

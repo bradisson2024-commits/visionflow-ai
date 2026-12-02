@@ -23,6 +23,12 @@ export const cfg = {
   elevenSttModel: env('ELEVENLABS_STT_MODEL', 'scribe_v1'),
   defaultVoiceName: env('DEFAULT_VOICE_NAME', 'Candela'),
 
+  geminiKey: env('GEMINI_API_KEY') || env('GOOGLE_API_KEY'),
+  geminiBase: env('GEMINI_API_BASE', 'https://generativelanguage.googleapis.com'),
+  geminiTextModel: env('GEMINI_TEXT_MODEL', 'gemini-2.5-flash'),
+  geminiImageModel: env('GEMINI_IMAGE_MODEL', 'gemini-2.5-flash-image'),
+  llmProvider: env('LLM_PROVIDER'),
+
   falKey: env('FAL_KEY'),
   falImageModel: env('FAL_IMAGE_MODEL', 'fal-ai/flux/dev'),
   falEditModel: env('FAL_EDIT_MODEL', 'fal-ai/flux-pro/kontext'),
@@ -36,13 +42,15 @@ export const cfg = {
   fps: 25,
 };
 
+const HAS = { anthropic: () => cfg.anthropicKey, gemini: () => cfg.geminiKey, openai: () => cfg.openaiKey, fal: () => cfg.falKey };
+const pick = (forced, order) => (forced && HAS[forced]?.() ? forced : order.find(p => HAS[p]())) || null;
+
 export function providers() {
-  const image = cfg.imageProvider || (cfg.openaiKey ? 'openai' : cfg.falKey ? 'fal' : '');
   return {
-    llm: cfg.anthropicKey ? 'anthropic' : cfg.openaiKey ? 'openai' : null,
+    llm: pick(cfg.llmProvider, ['anthropic', 'gemini', 'openai']),
     tts: [cfg.elevenKey && 'elevenlabs', cfg.openaiKey && 'openai'].filter(Boolean),
     stt: cfg.elevenKey ? 'elevenlabs' : cfg.openaiKey ? 'openai' : null,
-    image: image && ((image === 'openai' && cfg.openaiKey) || (image === 'fal' && cfg.falKey)) ? image : null,
+    image: pick(cfg.imageProvider, ['gemini', 'openai', 'fal']),
   };
 }
 

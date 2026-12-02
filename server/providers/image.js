@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cfg, providers, UserError } from '../config.js';
 import { fetchRetry } from './http.js';
+import { geminiGenerate, inlineOf, filePart } from './gemini.js';
 
 const SIZES = { '16:9': '1536x1024', '9:16': '1024x1536', '1:1': '1024x1024' };
 const FAL_SIZES = { '16:9': 'landscape_16_9', '9:16': 'portrait_16_9', '1:1': 'square_hd' };
@@ -17,9 +18,23 @@ export function imageAvailable() { return !!providers().image; }
  */
 export async function generateImage({ prompt, aspect = '16:9', refs = [], out, quality }) {
   const p = providers().image;
-  if (!p) throw new UserError('No hay motor de imágenes configurado (OPENAI_API_KEY o FAL_KEY).', 503);
+  if (!p) throw new UserError('No hay motor de imágenes configurado (GEMINI_API_KEY, OPENAI_API_KEY o FAL_KEY).', 503);
   refs = refs.filter(f => f && fs.existsSync(f));
   fs.mkdirSync(path.dirname(out), { recursive: true });
+
+  if (p === 'gemini') {
+    const text = refs.length
+      ? `Using the attached image only as the identity reference for the character (same face, hair, body and outfit), create a NEW image: ${prompt}`
+      : prompt;
+    const parts = await geminiGenerate(cfg.geminiImageModel, {
+      contents: [{ role: 'user', parts: [...refs.map(filePart), { text }] }],
+      generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect } },
+    });
+    const img = inlineOf(parts);
+    if (!img?.data) throw new Error('Gemini no devolvió ninguna imagen');
+    fs.writeFileSync(out, Buffer.from(img.data, 'base64'));
+    return out;
+  }
 
   if (p === 'openai') {
     let res;

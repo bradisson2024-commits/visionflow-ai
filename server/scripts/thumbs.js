@@ -4,7 +4,7 @@ import { categories } from '../catalog.js';
 import { ensureThumb } from '../thumbs.js';
 import { imageAvailable } from '../providers/image.js';
 
-if (!imageAvailable()) { console.error('Configura OPENAI_API_KEY o FAL_KEY para generar miniaturas.'); process.exit(1); }
+if (!imageAvailable()) { console.error('Configura GEMINI_API_KEY, OPENAI_API_KEY o FAL_KEY para generar miniaturas.'); process.exit(1); }
 const only = process.argv[2]; // "styles" | "ideas" | (vacío = todo)
 const jobs = [];
 if (only !== 'ideas') for (const s of builtinStyles) jobs.push(['style', s.id, `${s.prompt}. ${s.sample}. No text.`, s.name]);

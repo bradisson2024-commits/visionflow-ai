@@ -22,14 +22,15 @@ npm start               # http://localhost:3000
 
 | Función | Proveedor | Variable |
 |---|---|---|
-| Guion, escenas, prompts, personajes, metadatos | Anthropic (Claude) · alternativa: OpenAI | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` |
+| Guion, escenas, prompts, personajes, metadatos | Anthropic (Claude) · Gemini · OpenAI | `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` |
 | Voz (TTS) con muestras | ElevenLabs · alternativa: OpenAI TTS | `ELEVENLABS_API_KEY` / `OPENAI_API_KEY` |
 | Transcripción con tiempos por palabra | ElevenLabs Scribe · alternativa: Whisper | `ELEVENLABS_API_KEY` / `OPENAI_API_KEY` |
-| Imágenes (con referencia de personaje) | OpenAI `gpt-image-1` · alternativa: fal.ai (FLUX / Kontext) | `OPENAI_API_KEY` / `FAL_KEY` |
+| Imágenes (con referencia de personaje) | Gemini (`gemini-2.5-flash-image`) · OpenAI `gpt-image-1` · fal.ai | `GEMINI_API_KEY` / `OPENAI_API_KEY` / `FAL_KEY` |
 
 La voz «Candela» se preselecciona si existe una voz con ese nombre en tu cuenta de ElevenLabs (`DEFAULT_VOICE_NAME`).
 
-Con solo `OPENAI_API_KEY` ya funciona todo el flujo. Con `ANTHROPIC_API_KEY` + `ELEVENLABS_API_KEY` + `OPENAI_API_KEY`
+Combinación recomendada: `GEMINI_API_KEY` (guion e imágenes) + `ELEVENLABS_API_KEY` (voz y transcripción).
+Con solo `OPENAI_API_KEY` también funciona todo el flujo. Con `ANTHROPIC_API_KEY` + `ELEVENLABS_API_KEY` + `OPENAI_API_KEY`
 tienes la mejor calidad de guion, voces con muestras y transcripción precisa.
 
 ### Miniaturas

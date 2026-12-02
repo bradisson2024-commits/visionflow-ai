@@ -103,7 +103,7 @@ app.post('/api/projects/:id/script', ah(async (req, res) => {
   const p = loadProject(req);
   const idea = String(req.body.ideaText ?? p.ideaText ?? '').slice(0, 3000).trim();
   if (!idea) throw new UserError('Escribe tu idea o tema');
-  if (!providers().llm) throw new UserError('No hay modelo de texto configurado (ANTHROPIC_API_KEY u OPENAI_API_KEY).', 503);
+  if (!providers().llm) throw new UserError('No hay modelo de texto configurado (GEMINI_API_KEY, ANTHROPIC_API_KEY u OPENAI_API_KEY).', 503);
   Object.assign(p, { ideaText: idea, language: req.body.language || p.language, durationMin: Number(req.body.durationMin || p.durationMin) });
   runTask(p, 'script', async prog => {
     const text = await writeScript({ idea, language: p.language, minutes: p.durationMin }, prog);
@@ -320,7 +320,7 @@ app.post('/api/projects/:id/generate', ah(async (req, res) => {
   const p = loadProject(req);
   if (isRunning(p.id)) return res.json(view(p));
   if (!p.audio?.ready || p.audio.stale) throw new UserError('Genera la voz antes de crear el vídeo');
-  if (!providers().image) throw new UserError('No hay motor de imágenes configurado (OPENAI_API_KEY o FAL_KEY).', 503);
+  if (!providers().image) throw new UserError('No hay motor de imágenes configurado (GEMINI_API_KEY, OPENAI_API_KEY o FAL_KEY).', 503);
   if (!providers().llm) throw new UserError('No hay modelo de texto configurado.', 503);
   p.reviewImages = !!req.body.reviewImages;
   p.job = newJob(); p.scenes = []; p.output = null; p.step = 4;
