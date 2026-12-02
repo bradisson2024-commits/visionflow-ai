@@ -167,7 +167,12 @@ const STAGE_FN = {
   async montage(p, dir, prog) {
     prog(0.01, 'Montando el vídeo');
     const bg = liveOf(p.id).clips;
-    if (bg.size) { prog(0.02, `Terminando ${bg.size} clips adelantados`); await Promise.allSettled([...bg]); }
+    if (bg.size) {
+      const n0 = bg.size, all = [...bg];
+      let fin = 0;
+      prog(0.02, `Terminando ${n0} clips adelantados`);
+      await Promise.allSettled(all.map(j => j.finally(() => { fin++; prog(0.02 + 0.6 * fin / n0, `Clips adelantados · ${fin} de ${n0}`); })));
+    }
     const out = path.join(dir, 'render', 'video.mp4');
     const res = await assemble({
       scenes: p.scenes.map(s => ({ start: s.start, end: s.end, image: mediaPath(s.image) })),
