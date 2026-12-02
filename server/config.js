@@ -25,8 +25,8 @@ export const cfg = {
 
   geminiKey: env('GEMINI_API_KEY') || env('GOOGLE_API_KEY'),
   geminiBase: env('GEMINI_API_BASE', 'https://generativelanguage.googleapis.com'),
-  geminiTextModel: env('GEMINI_TEXT_MODEL', 'gemini-2.5-flash'),
-  geminiImageModel: env('GEMINI_IMAGE_MODEL', 'gemini-2.5-flash-image'),
+  geminiTextModel: env('GEMINI_TEXT_MODEL', 'gemini-3.8-flash'),
+  geminiImageModel: env('GEMINI_IMAGE_MODEL', 'gemini-3.1-flash-image'),
   llmProvider: env('LLM_PROVIDER'),
 
   falKey: env('FAL_KEY'),

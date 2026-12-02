@@ -11,7 +11,7 @@ export async function complete({ system = '', prompt, maxTokens = 4000, temperat
   const p = providers().llm;
   if (!p) throw new UserError('No hay proveedor de texto configurado (GEMINI_API_KEY, ANTHROPIC_API_KEY u OPENAI_API_KEY).', 503);
   if (p === 'gemini') {
-    const parts = await geminiGenerate(cfg.geminiTextModel, {
+    const parts = await geminiGenerate('text', {
       ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
       contents: [{ role: 'user', parts: [...images.map(filePart), { text: prompt }] }],
       // Los modelos con razonamiento consumen tokens de salida al pensar: se deja margen.

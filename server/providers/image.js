@@ -26,7 +26,7 @@ export async function generateImage({ prompt, aspect = '16:9', refs = [], out, q
     const text = refs.length
       ? `Using the attached image only as the identity reference for the character (same face, hair, body and outfit), create a NEW image: ${prompt}`
       : prompt;
-    const parts = await geminiGenerate(cfg.geminiImageModel, {
+    const parts = await geminiGenerate('image', {
       contents: [{ role: 'user', parts: [...refs.map(filePart), { text }] }],
       generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect } },
     });
