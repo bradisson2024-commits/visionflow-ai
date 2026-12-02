@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { cfg } from './config.js';
 
 export const id = (n = 10) => crypto.randomBytes(16).toString('base64url').replace(/[-_]/g, '').slice(0, n);
@@ -20,6 +21,9 @@ function writeJson(f, v) {
 
 // ── Proyectos (en memoria + disco) ─────────────────────
 const cache = new Map();
+/** Avisos de cambios para la interfaz en tiempo real (Server-Sent Events). */
+export const bus = new EventEmitter();
+bus.setMaxListeners(0);
 
 export const projects = {
   create(data) {
@@ -33,7 +37,8 @@ export const projects = {
     if (p) cache.set(pid, p);
     return p;
   },
-  save(p) { p.updatedAt = Date.now(); writeJson(path.join(projectDir(p.id), 'project.json'), p); },
+  save(p) { p.updatedAt = Date.now(); writeJson(path.join(projectDir(p.id), 'project.json'), p); bus.emit('change', p.id); },
+  notify(p) { p.updatedAt = Date.now(); bus.emit('change', p.id); },
   list() {
     if (!fs.existsSync(projectsDir())) return [];
     return fs.readdirSync(projectsDir()).map(d => this.get(d)).filter(Boolean).sort((a, b) => b.updatedAt - a.updatedAt);

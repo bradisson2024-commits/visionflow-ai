@@ -68,12 +68,32 @@ La subida directa a YouTube **no** está conectada: la pantalla final lo indica 
   Las escenas con personaje usan su imagen de referencia.
 - El montaje renderiza cada escena con movimiento Ken Burns y fundidos, con sus tiempos exactos, y mezcla la narración (+ música).
 
+## Velocidad de generación
+
+La producción no es una cadena de pasos que esperan unos a otros, sino tareas solapadas:
+
+1. **Preparación**: la «biblia visual» del vídeo se pide a la IA nada más pulsar «Generar», en paralelo con la narración y la transcripción.
+2. **División del guion**: local e instantánea; la cuadrícula muestra todas las escenas desde el principio.
+3. **Descripción de escenas**: por lotes que se envían **en paralelo** (`TEXT_CONCURRENCY`, 4 por defecto). El primer lote es
+   pequeño para que las imágenes empiecen cuanto antes. Se usa razonamiento reducido del modelo en estas tareas estructuradas.
+4. **Prompts e imágenes**: cada lote descrito genera sus prompts y entra **al momento** en la cola de imágenes.
+   La cola envía varias solicitudes simultáneas (`IMAGE_CONCURRENCY`; por defecto Gemini 6 · OpenAI 4 · fal 8), empieza en 4,
+   sube sola mientras todo va bien y, ante un 429, baja a la mitad y espera lo que indica la API. La cuota diaria agotada o la
+   falta de cuota de imágenes detienen la generación con un mensaje claro en lugar de reintentar sin fin.
+5. **Montaje adelantado**: cada imagen guardada renderiza su clip con movimiento en segundo plano (`MONTAGE_CONCURRENCY`);
+   al final solo queda unir los clips y la narración. Si regeneras una escena, solo se vuelve a renderizar la suya.
+
+La interfaz recibe el progreso **en tiempo real** (Server-Sent Events) y cada imagen aparece en su casilla en cuanto se guarda,
+con escenas preparadas, en proceso, completadas, pendientes y errores. Al terminar, la consola muestra las métricas reales
+de cada etapa (`[métricas …]`).
+
 ## Estructura
 
 ```
 server/
   index.js        API HTTP y estáticos
-  pipeline.js     producción en 8 etapas (reanudable)
+  pipeline.js     producción en 8 etapas, solapadas y reanudable
+  queue.js        cola con concurrencia adaptativa (límites de uso y 429)
   scenes.js       división en escenas y composición de prompts
   montage.js      render con ffmpeg
   ai.js           guion, estilos, personajes, planificación, metadatos

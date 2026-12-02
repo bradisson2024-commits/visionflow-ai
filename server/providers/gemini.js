@@ -52,11 +52,29 @@ export const pickModel = (names, kind) => rankModels(names, kind)[0] || null;
 
 const BUSY = [429, 500, 502, 503, 504, 529];
 
-async function call(model, body, retries = 3) {
+async function call(model, body, retries = 3, skipStatuses = []) {
   return fetchRetry(`${cfg.geminiBase}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.geminiKey }, body: JSON.stringify(body),
-  }, { label: 'Gemini', retries });
+  }, { label: 'Gemini', retries, skipStatuses });
 }
+
+/**
+ * Un 429 puede ser temporal (límite por minuto: se espera y se reintenta) o definitivo
+ * (cuota 0 en el plan gratuito, o cuota diaria agotada): en ese caso se marca quotaZero y se explica.
+ */
+function classifyQuota(e, kind) {
+  const what = { image: 'imágenes', tts: 'voz' }[kind] || 'texto';
+  const m = e.message;
+  if (kind === 'image' && /limit:\s*0\b/i.test(m)) {
+    console.log(`[gemini] sin cuota de ${what}: ${m.slice(0, 300)}`);
+    Object.assign(e, { quotaZero: true, message: 'Tu clave de Gemini no tiene cuota gratuita para generar imágenes. Para crear imágenes con Gemini hay que activar la facturación (Billing) de tu proyecto en Google AI Studio (aistudio.google.com).' });
+  } else if (/PerDay/i.test(m)) {
+    console.log(`[gemini] cuota diaria agotada (${what}): ${m.slice(0, 300)}`);
+    Object.assign(e, { quotaZero: true, message: `Se agotó la cuota diaria de Gemini para ${what}. Se renueva mañana, o puedes activar la facturación en Google AI Studio.` });
+  }
+}
+
+export const currentTextModel = () => resolved.text || cfg.geminiTextModel;
 
 /** kind: 'text' | 'image' | 'tts' */
 export async function geminiGenerate(kind, body) {
@@ -67,23 +85,21 @@ export async function geminiGenerate(kind, body) {
   let cache = true; // un modelo retirado se sustituye para siempre; uno saturado solo para esta llamada
   for (;;) {
     tried.push(model);
-    try { res = await call(model, body, kind === 'tts' ? 5 : 3); break; }
+    // Imágenes: los 429 los gestiona la cola de la producción (espera adaptativa), y nunca se cambia de modelo
+    // por saturación para no romper la coherencia visual entre escenas.
+    try { res = await call(model, body, kind === 'tts' ? 5 : kind === 'image' ? 1 : 3, kind === 'image' ? [429] : []); break; }
     catch (e) {
-      const gone = e.status === 404 || (e.status === 400 && /model/i.test(e.message));
+      const gone = e.status === 404 || (e.status === 400 && /model/i.test(e.message) && /not found|no longer available|not supported for generatecontent|unknown model|is not supported/i.test(e.message) && !/think/i.test(e.message));
       const busy = BUSY.includes(e.status);
+      if (e.status === 429) classifyQuota(e, kind);
+      if (kind === 'image' && !gone) throw e;
       if (!gone && !busy) throw e;
       let names = [];
       try { names = await listModels(); } catch { /* sin lista: no hay alternativa */ }
       const alt = rankModels(names, kind).find(n => !tried.includes(n));
       if (!alt || tried.length >= 4) {
-        if (e.status === 429 && /quota|RESOURCE_EXHAUSTED|limit/i.test(e.message)) {
-          const what = { image: 'imágenes', tts: 'voz' }[kind] || 'texto';
-          const zero = /limit:\s*0\b|free_tier/i.test(e.message) && kind === 'image';
-          console.log(`[gemini] límite de cuota (${what}): ${e.message.slice(0, 400)}`);
-          throw new UserError(zero
-            ? 'Tu clave de Gemini no tiene cuota gratuita para generar imágenes. Para crear imágenes con Gemini hay que activar la facturación (Billing) de tu proyecto en Google AI Studio (aistudio.google.com → Get API key / Billing).'
-            : `Has alcanzado el límite de uso de Gemini para ${what} (plan gratuito). Espera un rato (el límite por minuto se libera en ~1 minuto; el diario, al día siguiente) o activa la facturación en Google AI Studio.`, 429);
-        }
+        if (e.quotaZero) throw e;
+        if (e.status === 429) throw new UserError(`Has alcanzado el límite de uso de Gemini para ${{ image: 'imágenes', tts: 'voz' }[kind] || 'texto'} (plan gratuito). Espera un rato (el límite por minuto se libera en ~1 minuto; el diario, al día siguiente) o activa la facturación en Google AI Studio.`, 429);
         if (busy) throw new Error(`Gemini está saturado ahora mismo (${e.status}). Es temporal: espera un minuto y vuelve a intentarlo.`);
         throw new Error(`El modelo de Gemini «${model}» no está disponible para tu clave y no se encontró otro de tipo ${{ image: 'imagen', tts: 'voz' }[kind] || 'texto'}. ${e.message}`);
       }

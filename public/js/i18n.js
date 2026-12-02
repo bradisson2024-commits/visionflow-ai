@@ -23,7 +23,7 @@ const EN = {
   'Todo listo. Revisa y genera.': 'All set. Review and generate.', 'Revisa lo que va en tu vídeo y genéralo.': 'Review what goes into your video and generate it.',
   'Revisar las imágenes antes de montar': 'Review images before assembling', 'Generar vídeo': 'Generate video', 'Título': 'Title',
   'Resolución': 'Resolution', 'Relación de aspecto': 'Aspect ratio', 'Música de fondo': 'Background music',
-  'GENERANDO': 'GENERATING', 'REVISIÓN': 'REVIEW', 'ERROR': 'ERROR', 'LISTO': 'READY', 'Tiempo': 'Time', 'Reintentar': 'Retry', 'Montar vídeo': 'Assemble video',
+  'GENERANDO': 'GENERATING', 'REVISIÓN': 'REVIEW', 'ERROR': 'ERROR', 'LISTO': 'READY', 'Tiempo': 'Time', 'Escenas preparadas': 'Scenes prepared', 'En proceso': 'In progress', 'Completadas': 'Completed', 'Pendientes': 'Pending', 'Errores': 'Errors', 'Reintentar': 'Retry', 'Montar vídeo': 'Assemble video',
   'Tu vídeo está listo': 'Your video is ready', 'Hacer otro vídeo': 'Make another video', 'Descargar MP4': 'Download MP4', 'Publicar tu vídeo': 'Publish your video',
   'Guardar como canal': 'Save as channel', 'Tus canales': 'Your channels',
   'Preparación': 'Preparation', 'Narración': 'Narration', 'Transcripción': 'Transcription', 'Prompts': 'Prompts', 'Montaje': 'Assembly',

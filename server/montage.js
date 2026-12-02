@@ -32,30 +32,55 @@ async function renderClip({ image, frames, out, W, H, motion, fadeIn, fadeOut })
   await ffmpeg(['-i', image, '-vf', vf, '-frames:v', String(frames), '-r', String(fps), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-an', out]);
 }
 
+/** Parámetros exactos del clip de la escena i (dependen solo de sus tiempos, su imagen y el formato). */
+export function clipSpec({ scenes, i, total, aspect, image }) {
+  const [W, H] = RES[aspect] || RES['16:9'];
+  const fps = cfg.fps, s = scenes[i];
+  const startF = Math.round(s.start * fps);
+  const endF = i === scenes.length - 1 ? Math.round(total * fps) : Math.round(s.end * fps);
+  return { image, frames: Math.max(2, endF - startF), W, H, motion: i, fadeIn: i === 0 ? 0.6 : 0.25, fadeOut: i === scenes.length - 1 ? 1.0 : 0.25, v: 1 };
+}
+
+const clipPath = (workDir, i) => path.join(workDir, `clip-${String(i + 1).padStart(4, '0')}.mp4`);
+const keyOf = (spec, imageStamp) => JSON.stringify({ ...spec, imageStamp });
+const stampOf = f => { try { const st = fs.statSync(f); return `${st.size}:${Math.round(st.mtimeMs)}`; } catch { return null; } };
+
+/**
+ * Renderiza (o reutiliza si ya existe idéntico) el clip de una escena.
+ * Se usa durante la generación de imágenes para adelantar el montaje en segundo plano.
+ */
+export async function renderSceneClip({ scenes, i, total, aspect, image, workDir }) {
+  fs.mkdirSync(workDir, { recursive: true });
+  const spec = clipSpec({ scenes, i, total, aspect, image });
+  const out = clipPath(workDir, i), keyFile = out + '.key', key = keyOf(spec, stampOf(image));
+  if (fs.existsSync(out) && fs.existsSync(keyFile) && fs.readFileSync(keyFile, 'utf8') === key) return { out, reused: true };
+  fs.rmSync(keyFile, { force: true });
+  const tmp = out.replace(/\.mp4$/, '.part.mp4');
+  await renderClip({ ...spec, out: tmp });
+  fs.renameSync(tmp, out);
+  fs.writeFileSync(keyFile, key);
+  return { out, reused: false };
+}
+
 /**
  * Monta el vídeo final: escenas en orden con sus tiempos exactos, narración y música opcional.
  * scenes: [{start,end,image}] — narration: mp3 — music: {file, volume} | null
+ * Los clips ya renderizados durante la generación se reutilizan si coinciden exactamente.
  */
-export async function assemble({ scenes, narration, music, aspect, workDir, out, onProgress = () => {} }) {
+export async function assemble({ scenes, narration, music, aspect, workDir, out, onProgress = () => {}, concurrency = 2 }) {
   const [W, H] = RES[aspect] || RES['16:9'];
-  const fps = cfg.fps;
   const total = await probeDuration(narration);
   fs.mkdirSync(workDir, { recursive: true });
   const clips = [];
-  let done = 0;
+  let done = 0, reused = 0;
   const jobs = scenes.map((s, i) => async () => {
-    const startF = Math.round(s.start * fps);
-    const endF = i === scenes.length - 1 ? Math.round(total * fps) : Math.round(s.end * fps);
-    const frames = Math.max(2, endF - startF);
-    const clip = path.join(workDir, `clip-${String(i + 1).padStart(4, '0')}.mp4`);
-    clips[i] = clip;
-    await renderClip({ image: s.image, frames, out: clip, W, H, motion: i, fadeIn: i === 0 ? 0.6 : 0.25, fadeOut: i === scenes.length - 1 ? 1.0 : 0.25 });
+    const r = await renderSceneClip({ scenes, i, total, aspect, image: s.image, workDir });
+    clips[i] = r.out; if (r.reused) reused++;
     done++;
-    onProgress(0.9 * done / scenes.length, `Montando escena ${done} de ${scenes.length}`);
+    onProgress(0.9 * done / scenes.length, `Montando escena ${done} de ${scenes.length}${reused ? ` · ${reused} ya preparadas` : ''}`);
   });
-  // 2 renders en paralelo
   const queue = [...jobs];
-  await Promise.all([0, 1].map(async () => { while (queue.length) await queue.shift()(); }));
+  await Promise.all(Array.from({ length: concurrency }, async () => { while (queue.length) await queue.shift()(); }));
 
   const list = path.join(workDir, 'clips.txt');
   fs.writeFileSync(list, clips.map(c => `file '${c.replace(/'/g, "'\\''")}'`).join('\n'));
@@ -73,7 +98,7 @@ export async function assemble({ scenes, narration, music, aspect, workDir, out,
   } else map = ['-map', '0:v', '-map', '1:a'];
   await ffmpeg([...args, ...(filter ? ['-filter_complex', filter] : []), ...map, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-t', total.toFixed(3), '-movflags', '+faststart', out]);
   onProgress(1, 'Vídeo renderizado');
-  for (const c of clips) fs.rmSync(c, { force: true });
+  // Los clips se conservan: si luego se regenera una escena, solo se vuelve a renderizar la suya.
   fs.rmSync(video, { force: true });
-  return { file: out, duration: await probeDuration(out), width: W, height: H };
+  return { file: out, duration: await probeDuration(out), width: W, height: H, reusedClips: reused };
 }

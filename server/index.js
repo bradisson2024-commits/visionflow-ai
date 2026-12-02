@@ -4,7 +4,7 @@ import express from 'express';
 import multer from 'multer';
 import { YoutubeTranscript } from 'youtube-transcript';
 import { cfg, providers, UserError } from './config.js';
-import { projects, projectDir, mediaUrl, mediaPath, channels, characters, customStyles, recoverInterrupted } from './store.js';
+import { bus, projects, projectDir, mediaUrl, mediaPath, channels, characters, customStyles, recoverInterrupted } from './store.js';
 import { categories, findIdea } from './catalog.js';
 import { allStyles, getStyle } from './styles.js';
 import { listVoices, synthesize, previewVoice } from './providers/tts.js';
@@ -84,6 +84,21 @@ app.post('/api/projects', (req, res) => {
   res.json(view(p));
 });
 app.get('/api/projects/:id', ah(async (req, res) => res.json(view(loadProject(req)))));
+// Progreso en tiempo real (Server-Sent Events): se envía el proyecto cada vez que cambia (máx. ~5 veces/s).
+app.get('/api/projects/:id/stream', ah(async (req, res) => {
+  const p = loadProject(req);
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+  let timer = null, last = 0;
+  const send = () => { timer = null; last = Date.now(); res.write(`data: ${JSON.stringify(view(projects.get(p.id)))}\n\n`); };
+  const onChange = id => {
+    if (id !== p.id || timer) return;
+    timer = setTimeout(send, Math.max(0, 200 - (Date.now() - last)));
+  };
+  bus.on('change', onChange);
+  const ping = setInterval(() => res.write(': ping\n\n'), 15000);
+  send();
+  req.on('close', () => { bus.off('change', onChange); clearInterval(ping); if (timer) clearTimeout(timer); });
+}));
 
 const EDITABLE = ['title', 'format', 'inputMethod', 'language', 'ideaText', 'durationMin', 'script', 'voiceId', 'voiceName', 'styleId', 'secondsPerImage', 'reviewImages', 'step', 'youtubeUrl', 'channelId'];
 app.patch('/api/projects/:id', ah(async (req, res) => {

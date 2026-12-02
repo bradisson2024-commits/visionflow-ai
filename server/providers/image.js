@@ -3,6 +3,17 @@ import path from 'node:path';
 import { cfg, providers, UserError } from '../config.js';
 import { fetchRetry } from './http.js';
 import { geminiGenerate, inlineOf, filePart } from './gemini.js';
+import { AdaptiveLimiter } from '../queue.js';
+
+// Solicitudes simultáneas máximas por proveedor (ajustables con IMAGE_CONCURRENCY). La cola empieza más abajo
+// y sube sola mientras no haya errores 429; si aparecen, baja y espera lo que pide la API.
+const MAX = { gemini: 6, openai: 4, fal: 8 };
+const limiters = {};
+export function imageLimiter() {
+  const p = providers().image || 'none';
+  const max = Number(process.env.IMAGE_CONCURRENCY) || MAX[p] || 4;
+  return (limiters[p] ??= new AdaptiveLimiter({ name: `imágenes:${p}`, max, start: Math.min(max, Number(process.env.IMAGE_CONCURRENCY_START) || 4) }));
+}
 
 const SIZES = { '16:9': '1536x1024', '9:16': '1024x1536', '1:1': '1024x1024' };
 const FAL_SIZES = { '16:9': 'landscape_16_9', '9:16': 'portrait_16_9', '1:1': 'square_hd' };
@@ -16,7 +27,11 @@ export function imageAvailable() { return !!providers().image; }
  * Genera una imagen real y la guarda en `out` (png/jpg).
  * refs: imágenes de referencia (personaje) para mantener la identidad.
  */
-export async function generateImage({ prompt, aspect = '16:9', refs = [], out, quality }) {
+export async function generateImage(opts) {
+  return imageLimiter().run(() => generateImageOnce(opts));
+}
+
+async function generateImageOnce({ prompt, aspect = '16:9', refs = [], out, quality }) {
   const p = providers().image;
   if (!p) throw new UserError('No hay motor de imágenes configurado (GEMINI_API_KEY, OPENAI_API_KEY o FAL_KEY).', 503);
   refs = refs.filter(f => f && fs.existsSync(f));
@@ -46,12 +61,12 @@ export async function generateImage({ prompt, aspect = '16:9', refs = [], out, q
       fd.append('quality', quality || cfg.openaiImageQuality);
       fd.append('n', '1');
       for (const f of refs) fd.append('image[]', new Blob([fs.readFileSync(f)], { type: mime(f) }), path.basename(f));
-      res = await fetchRetry(`${cfg.openaiBase}/v1/images/edits`, { method: 'POST', headers: { authorization: `Bearer ${cfg.openaiKey}` }, body: fd }, { label: 'OpenAI Images' });
+      res = await fetchRetry(`${cfg.openaiBase}/v1/images/edits`, { method: 'POST', headers: { authorization: `Bearer ${cfg.openaiKey}` }, body: fd }, { label: 'OpenAI Images', retries: 1, skipStatuses: [429] });
     } else {
       res = await fetchRetry(`${cfg.openaiBase}/v1/images/generations`, {
         method: 'POST', headers: { authorization: `Bearer ${cfg.openaiKey}`, 'content-type': 'application/json' },
         body: JSON.stringify({ model: cfg.openaiImageModel, prompt: prompt.slice(0, 31000), size: SIZES[aspect], quality: quality || cfg.openaiImageQuality, n: 1 }),
-      }, { label: 'OpenAI Images' });
+      }, { label: 'OpenAI Images', retries: 1, skipStatuses: [429] });
     }
     const data = await res.json();
     const item = data.data?.[0];
@@ -68,7 +83,7 @@ export async function generateImage({ prompt, aspect = '16:9', refs = [], out, q
     : { prompt, image_size: FAL_SIZES[aspect], num_images: 1, enable_safety_checker: true, output_format: 'png' };
   const res = await fetchRetry(`https://fal.run/${model}`, {
     method: 'POST', headers: { authorization: `Key ${cfg.falKey}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
-  }, { label: 'fal.ai' });
+  }, { label: 'fal.ai', retries: 1, skipStatuses: [429] });
   const data = await res.json();
   const url = data.images?.[0]?.url;
   if (!url) throw new Error('fal.ai no devolvió ninguna imagen');

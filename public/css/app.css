@@ -345,3 +345,7 @@ details.panel[open] summary { margin-bottom: 14px; }
   .pct { font-size: 40px; }
   .scenes-panel .list { grid-template-columns: repeat(3, 1fr); }
 }
+
+.gen-stats{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px}
+.gen-stats b{color:var(--text);font-weight:600}
+.gen-stats:empty{display:none}

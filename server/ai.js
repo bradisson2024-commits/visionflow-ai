@@ -126,7 +126,7 @@ Devuelve JSON: {"sheet": "...", "name": "un nombre sugerido en español"}`,
 /** Biblia visual del vídeo: ambientación, época y paleta comunes. */
 export async function visualBible({ script, style }) {
   return completeJson({
-    maxTokens: 1500,
+    maxTokens: 1500, fast: true,
     prompt: `Lee este guion y define la "biblia visual" del vídeo para que todas las ilustraciones sean coherentes. Estilo: ${style.prompt}
 GUION:
 """${script.slice(0, 30000)}"""
@@ -135,14 +135,14 @@ Devuelve JSON (en inglés): {"setting": "lugar y época", "palette": "colores do
 }
 
 /** Planifica visualmente un lote de escenas en orden, con continuidad. */
-export async function planScenes({ batch, bible, style, character, prevScene, nextText, title }) {
+export async function planScenes({ batch, bible, style, character, prevScene, prevText, nextText, title }) {
   const data = await completeJson({
-    maxTokens: 400 + batch.length * 380,
+    maxTokens: 400 + batch.length * 380, fast: true,
     prompt: `Eres director de arte de un vídeo narrado ("${title || ''}"). Cada escena es UNA ilustración que se muestra mientras se narra su texto.
 Estilo: ${style.prompt}
 Biblia visual: ${JSON.stringify(bible)}
 ${character ? `Personaje recurrente: ${character.name} — ${character.sheet}. Inclúyelo solo cuando tenga sentido narrativo.` : 'No hay personaje recurrente: no inventes un protagonista fijo.'}
-${prevScene ? `Escena anterior (#${prevScene.n}): ${prevScene.description}` : 'Esta es la primera escena del vídeo.'}
+${prevScene ? `Escena anterior (#${prevScene.n}): ${prevScene.description}` : prevText ? `(Justo antes se narra: "${prevText.slice(-200)}")` : 'Esta es la primera escena del vídeo.'}
 
 Para CADA escena, representa EXACTAMENTE lo que se narra en su texto (no adelantes ni repitas ideas de otras escenas, no repitas la misma composición dos veces seguidas).
 ESCENAS:

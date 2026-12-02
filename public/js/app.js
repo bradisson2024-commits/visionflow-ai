@@ -85,7 +85,15 @@ function startPoll(onUpdate, ms = 1000) {
   };
   S.pollTimer = setTimeout(tick, ms);
 }
-function stopPoll() { if (S.pollTimer) clearTimeout(S.pollTimer); S.pollTimer = null; }
+function stopPoll() { if (S.pollTimer) clearTimeout(S.pollTimer); S.pollTimer = null; if (S.stream) { S.stream.close(); S.stream = null; } }
+/** Progreso en tiempo real por Server-Sent Events; si el navegador o la red no lo permiten, sondeo cada segundo. */
+function startLive(onUpdate) {
+  stopPoll();
+  if (!window.EventSource) return startPoll(onUpdate, 1000);
+  const es = S.stream = new EventSource(`/api/projects/${S.project.id}/stream`);
+  es.onmessage = e => { try { const p = JSON.parse(e.data); S.project = p; onUpdate(p); } catch { /* mensaje incompleto */ } };
+  es.onerror = () => { if (es.readyState === 2 && S.stream === es) { S.stream = null; startPoll(onUpdate, 1000); } };
+}
 const anyTaskRunning = p => Object.values(p.tasks || {}).some(x => x.status === 'running');
 
 /** Espera a que termine una tarea concreta, actualizando la UI en cada ciclo. */
@@ -726,6 +734,7 @@ function viewGenerate() {
       <div class="row between"><div class="gen-now" id="now"></div><div class="small muted" id="elapsed"></div></div>
       <div class="bar"><i id="bar" style="width:0"></i></div>
       <div class="gen-meta"><span id="msg"></span><span id="count"></span></div>
+      <div class="gen-stats small muted" id="gen-stats"></div>
       <div id="gen-extra"></div>
     </div>
     <div class="gen-layout">
@@ -752,6 +761,13 @@ function viewGenerate() {
     const scenes = p.scenes || [];
     const doneN = scenes.filter(s => s.status === 'done').length;
     $('#count').textContent = scenes.length ? `${doneN} de ${scenes.length} imágenes` : '';
+    if (scenes.length) {
+      const c = { planned: 0, running: 0, done: 0, errors: 0 };
+      for (const s of scenes) { if (s.planned || s.description) c.planned++; if (s.status === 'running') c.running++; else if (s.status === 'done') c.done++; else if (s.status === 'error') c.errors++; }
+      const pend = scenes.length - c.done - c.running - c.errors;
+      $('#gen-stats').innerHTML = [['Escenas preparadas', `${c.planned}/${scenes.length}`], ['En proceso', c.running], ['Completadas', c.done], ['Pendientes', pend], ['Errores', c.errors]]
+        .map(([k, v]) => `<span>${t(k)} <b${k === 'Errores' && v ? ' style="color:var(--red)"' : ''}>${v}</b></span>`).join('');
+    } else $('#gen-stats').innerHTML = '';
     $('#scn').textContent = scenes.length ? `— ${scenes.length}` : '';
     $('#stages').innerHTML = j.stages.map((s, i) => `<div class="stage ${s.status}"><span class="si">${s.status === 'done' ? icon('check') : s.status === 'error' ? icon('x') : s.status === 'running' ? '<span class="spin" style="width:14px;height:14px;border-width:2px"></span>' : i + 1}</span>
       <span class="grow">${t(s.label)}${s.status === 'running' || s.status === 'error' ? `<span class="sd">${esc(s.detail || '')}</span>` : ''}</span>${s.status === 'running' ? `<span class="pp">${Math.round((s.progress || 0) * 100)}%</span>` : ''}</div>`).join('');
@@ -766,7 +782,7 @@ function viewGenerate() {
     tickElapsed();
     if (j.status === 'done') { stopPoll(); setTimeout(() => go(`#/p/${p.id}/done`), 900); }
   };
-  const poll = () => startPoll(p => { update(p); if (p.job.status !== 'running' && !p.scenes?.some(s => s.status === 'running')) stopPoll(); }, 1000);
+  const poll = () => startLive(p => { update(p); if (p.job.status !== 'running' && !p.scenes?.some(s => s.status === 'running')) stopPoll(); });
   S.genUpdate = update; S.genPoll = poll;
   update(p);
   if (p.job.status === 'running' || p.scenes?.some(s => s.status === 'running')) poll();
