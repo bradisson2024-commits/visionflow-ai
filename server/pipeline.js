@@ -11,7 +11,7 @@ import { visualBible, planScenes, proposeCharacters, describeCharacterImage } fr
 import { assemble, makeThumb, renderSceneClip, RES } from './montage.js';
 import { imageLimiter } from './providers/image.js';
 import { textLimiter } from './providers/llm.js';
-import { mapPool } from './queue.js';
+import { mapPool, AdaptiveLimiter } from './queue.js';
 import { characterImagePrompt } from './characters.js';
 
 export const STAGES = [
@@ -182,6 +182,9 @@ const STAGE_FN = {
 };
 
 const montageConcurrency = () => Number(process.env.MONTAGE_CONCURRENCY) || 2;
+// Clips adelantados en segundo plano: como máximo MONTAGE_CONCURRENCY ffmpeg a la vez para no saturar la CPU.
+let clipLimiter;
+const clipSlot = fn => (clipLimiter ??= new AdaptiveLimiter({ name: 'montaje', max: montageConcurrency() })).run(fn, { attempts: 1 });
 
 /** Personaje: listo antes de las escenas que lo usan (las demás no esperan). */
 async function prepareCharacter(p, dir, prog) {
@@ -353,7 +356,7 @@ async function production(p, dir) {
         if (!M.firstImageMs) M.firstImageMs = Date.now() - p.job.startedAt;
         // Montaje adelantado: el clip de esta escena se renderiza ya, mientras siguen las imágenes.
         const i = s.n - 1;
-        const job = renderSceneClip({ scenes, i, total: p.audio.duration, aspect: p.format, image: mediaPath(s.image), workDir: path.join(dir, 'render', 'tmp') })
+        const job = clipSlot(() => renderSceneClip({ scenes, i, total: p.audio.duration, aspect: p.format, image: mediaPath(s.image), workDir: path.join(dir, 'render', 'tmp') }))
           .catch(e => console.log(`[montaje adelantado] escena ${s.n}:`, e.message)).finally(() => bg.delete(job));
         bg.add(job);
       } catch (e) {
