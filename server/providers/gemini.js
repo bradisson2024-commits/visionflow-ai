@@ -76,6 +76,14 @@ export async function geminiGenerate(kind, body) {
       try { names = await listModels(); } catch { /* sin lista: no hay alternativa */ }
       const alt = rankModels(names, kind).find(n => !tried.includes(n));
       if (!alt || tried.length >= 4) {
+        if (e.status === 429 && /quota|RESOURCE_EXHAUSTED|limit/i.test(e.message)) {
+          const what = { image: 'imágenes', tts: 'voz' }[kind] || 'texto';
+          const zero = /limit:\s*0\b|free_tier/i.test(e.message) && kind === 'image';
+          console.log(`[gemini] límite de cuota (${what}): ${e.message.slice(0, 400)}`);
+          throw new UserError(zero
+            ? 'Tu clave de Gemini no tiene cuota gratuita para generar imágenes. Para crear imágenes con Gemini hay que activar la facturación (Billing) de tu proyecto en Google AI Studio (aistudio.google.com → Get API key / Billing).'
+            : `Has alcanzado el límite de uso de Gemini para ${what} (plan gratuito). Espera un rato (el límite por minuto se libera en ~1 minuto; el diario, al día siguiente) o activa la facturación en Google AI Studio.`, 429);
+        }
         if (busy) throw new Error(`Gemini está saturado ahora mismo (${e.status}). Es temporal: espera un minuto y vuelve a intentarlo.`);
         throw new Error(`El modelo de Gemini «${model}» no está disponible para tu clave y no se encontró otro de tipo ${{ image: 'imagen', tts: 'voz' }[kind] || 'texto'}. ${e.message}`);
       }
