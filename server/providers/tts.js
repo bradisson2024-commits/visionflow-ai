@@ -22,13 +22,15 @@ export async function listVoices() {
       const l = v.labels || {};
       list.push({
         id: `el:${v.voice_id}`, name: v.name, provider: 'elevenlabs', previewUrl: v.preview_url || null,
-        description: [l.gender, l.accent, l.age, l.description || l.use_case].filter(Boolean).join(' · '),
+        description: [l.gender, l.accent, l.age, l.description || l.use_case].filter(Boolean).join(' · ')
+          + (v.category && v.category !== 'premade' ? ' · biblioteca (plan de pago)' : ''),
+        premade: !v.category || v.category === 'premade',
       });
     }
   }
   if (cfg.openaiKey) for (const [id, name, description] of OPENAI_VOICES) list.push({ id: `oa:${id}`, name, provider: 'openai', previewUrl: null, description });
   const def = cfg.defaultVoiceName.toLowerCase();
-  list.sort((a, b) => (b.name.toLowerCase().startsWith(def)) - (a.name.toLowerCase().startsWith(def)));
+  list.sort((a, b) => (b.name.toLowerCase().startsWith(def)) - (a.name.toLowerCase().startsWith(def)) || (b.premade !== false) - (a.premade !== false));
   voiceCache = { at: Date.now(), list };
   return list;
 }
@@ -58,7 +60,10 @@ async function synthChunk(text, voiceId, out, prev, next) {
     res = await fetchRetry(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(id)}?output_format=mp3_44100_128`, {
       method: 'POST', headers: { 'xi-api-key': cfg.elevenKey, 'content-type': 'application/json', accept: 'audio/mpeg' },
       body: JSON.stringify({ text, model_id: cfg.elevenTtsModel, previous_text: prev || undefined, next_text: next || undefined }),
-    }, { label: 'ElevenLabs TTS' });
+    }, { label: 'ElevenLabs TTS' }).catch(e => {
+      if (e.status === 402) throw new UserError('Esta voz es de la biblioteca de ElevenLabs y con el plan gratuito no se puede usar desde la API. Elige una voz básica (por ejemplo Brian, Daniel, Lily, Adam, Bill, Liam o Alice) o mejora tu plan de ElevenLabs.', 402);
+      throw e;
+    });
   } else if (prov === 'oa') {
     if (!cfg.openaiKey) throw new UserError('OPENAI_API_KEY no configurada');
     res = await fetchRetry(`${cfg.openaiBase}/v1/audio/speech`, {
