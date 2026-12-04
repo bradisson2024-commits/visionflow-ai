@@ -702,7 +702,12 @@ function viewReview() {
       <div class="grid-2" id="img-src">
         <button class="choice" data-src="auto"><span><span class="t">${t('Automático con IA')}</span><br><span class="s">${t('3 Clics crea todas las imágenes por ti (Gemini).')}</span></span></button>
         <button class="choice" data-src="flow"><span><span class="t">Google Flow</span><br><span class="s">${t('Tú las creas en Flow con los prompts de 3 Clics y se importan solas desde tu carpeta de Descargas.')}</span></span></button>
-      </div></div>
+      </div>
+      <div id="fp-box" style="margin-top:14px"><div class="label">${t('Prompts para Google Flow')}</div>
+        <div class="grid-2" id="fp">
+          <button class="choice" data-fp="fast"><span><span class="t">${t('Al instante')}</span><br><span class="s">${t('Listos en segundos, con la narración, el estilo y el personaje de cada escena.')}</span></span></button>
+          <button class="choice" data-fp="ai"><span><span class="t">${t('Detallados con IA')}</span><br><span class="s">${t('La IA describe cada escena (encuadre, luz, acción). Tarda varios minutos.')}</span></span></button>
+        </div></div></div>
     <div class="panel" id="rev-panel"><label class="toggle"><input type="checkbox" id="rev" ${p.reviewImages ? 'checked' : ''}><span class="sw"></span><span><b>${t('Revisar las imágenes antes de montar')}</b><br><span class="small muted">Se generan las imágenes y podrás corregir cualquier escena antes del montaje final.</span></span></label></div>
     <div class="actions"><a class="btn btn-ghost" href="#/p/${p.id}/2">${icon('arrowL')} ${t('Atrás')}</a><button class="btn btn-primary btn-lg" id="gen">${icon('sparkle')} ${t('Generar vídeo')}</button></div>
   </div>`;
@@ -717,15 +722,19 @@ function viewReview() {
   drawMusic();
   $('#rev').onchange = e => patch({ reviewImages: e.target.checked });
   let src = p.imageSource || (S.config.providers?.image ? 'auto' : 'flow');
+  let fp = p.flowPrompts || 'fast';
   const drawSrc = () => {
     $$('#img-src [data-src]').forEach(b => b.classList.toggle('selected', b.dataset.src === src));
+    $$('#fp [data-fp]').forEach(b => b.classList.toggle('selected', b.dataset.fp === fp));
     $('#rev-panel').hidden = src === 'flow'; // con Flow la revisión es siempre manual
+    $('#fp-box').hidden = src !== 'flow';
   };
+  $$('#fp [data-fp]').forEach(b => b.onclick = () => { fp = b.dataset.fp; drawSrc(); patch({ flowPrompts: fp }); });
   $$('#img-src [data-src]').forEach(b => b.onclick = () => { src = b.dataset.src; drawSrc(); patch({ imageSource: src }); });
   drawSrc();
   $('#gen').onclick = () => safe(async () => {
     $('#gen').disabled = true;
-    try { S.project = await api.post(`/api/projects/${p.id}/generate`, { reviewImages: $('#rev').checked, imageSource: src }); go(`#/p/${p.id}/gen`); }
+    try { S.project = await api.post(`/api/projects/${p.id}/generate`, { reviewImages: $('#rev').checked, imageSource: src, flowPrompts: fp }); go(`#/p/${p.id}/gen`); }
     finally { if ($('#gen')) $('#gen').disabled = false; }
   });
 }

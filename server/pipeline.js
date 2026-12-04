@@ -6,7 +6,7 @@ import { providers } from './config.js';
 import { probeDuration } from './ffmpeg.js';
 import { transcribe } from './providers/stt.js';
 import { generateImage } from './providers/image.js';
-import { estimateWords, splitScenes, composePrompt } from './scenes.js';
+import { estimateWords, splitScenes, composePrompt, quickPrompt } from './scenes.js';
 import { visualBible, planScenes, proposeCharacters, describeCharacterImage } from './ai.js';
 import { assemble, makeThumb, renderSceneClip, RES } from './montage.js';
 import { imageLimiter } from './providers/image.js';
@@ -277,6 +277,7 @@ async function production(p, dir) {
 
   let fatal = null;
   const fail = e => { fatal ??= e; wake(); };
+  const quickFlow = p.imageSource === 'flow' && p.flowPrompts !== 'ai';
 
   // Personaje (en paralelo; solo las escenas con personaje lo esperan)
   const charStage = stage('character');
@@ -297,10 +298,28 @@ async function production(p, dir) {
   // Biblia visual (pedida durante la preparación)
   if (!p.bible) {
     const b = await (liveOf(p.id).bible || (async () => { const t = Date.now(); const r = await visualBible({ script: p.script, style }); M.bibleMs = Date.now() - t; return r; })());
-    if (b?.error) throw b.error;
-    p.bible = b;
+    if (b?.error && !quickFlow) throw b.error;
+    p.bible = b?.error ? null : b;
   }
   liveOf(p.id).bible = null;
+
+  // Google Flow «al instante»: un prompt por escena con su narración, el estilo, el mundo y el personaje,
+  // sin una llamada a la IA por cada lote de escenas. Tarda segundos en vez de minutos.
+  if (quickFlow) {
+    t0 = Date.now();
+    const ch = await charReady.catch(e => { throw e; });
+    for (const s of scenes) {
+      if (s.planned && s.prompt) continue;
+      Object.assign(s, { description: s.text, elements: [], character: !!ch, planned: true });
+      if (!s.promptEdited) s.prompt = quickPrompt({ scene: s, style, character: ch, bible: p.bible, aspect: p.format });
+    }
+    M.planMs = Date.now() - t0; M.planBatches = 0;
+    mark('scenes', { status: 'done', detail: `${total} escenas` }, true);
+    if (stage('character').status !== 'done') mark('character', { status: 'done' }, true);
+    mark('prompts', { status: 'done', detail: `${total} prompts listos para Google Flow` }, true);
+    mark('images', { status: 'running' });
+    return 'review';
+  }
 
   // Cola de imágenes ordenada por número de escena
   const ready = [];

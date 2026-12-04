@@ -75,3 +75,15 @@ export function composePrompt({ scene, style, character, bible, prev, next, aspe
   ];
   return parts.filter(Boolean).join(' ');
 }
+
+/** Prompt inmediato (sin IA) para Google Flow: la narración de la escena con el estilo, el mundo y el personaje. */
+export function quickPrompt({ scene, style, character, bible, aspect }) {
+  return [
+    `${style.prompt}.`,
+    `Illustrate this exact moment of the story, as narrated: "${scene.text.replace(/\s+/g, ' ').trim()}"`,
+    `${aspect === '9:16' ? 'Vertical 9:16' : 'Horizontal 16:9'} framing, one clear cinematic shot.`,
+    bible && `World: ${bible.setting}; palette: ${bible.palette}; tone: ${bible.tone}.`,
+    character && `Whenever the main character appears, keep exactly the same identity as the reference (${character.name}): ${character.sheet}.`,
+    'Consistent art style across the whole series. No text, no letters, no captions, no subtitles, no watermark, no logos.',
+  ].filter(Boolean).join(' ');
+}

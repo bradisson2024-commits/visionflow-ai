@@ -101,7 +101,7 @@ app.get('/api/projects/:id/stream', ah(async (req, res) => {
   req.on('close', () => { bus.off('change', onChange); clearInterval(ping); if (timer) clearTimeout(timer); });
 }));
 
-const EDITABLE = ['title', 'format', 'inputMethod', 'language', 'ideaText', 'durationMin', 'script', 'voiceId', 'voiceName', 'styleId', 'secondsPerImage', 'reviewImages', 'imageSource', 'step', 'youtubeUrl', 'channelId'];
+const EDITABLE = ['title', 'format', 'inputMethod', 'language', 'ideaText', 'durationMin', 'script', 'voiceId', 'voiceName', 'styleId', 'secondsPerImage', 'reviewImages', 'imageSource', 'flowPrompts', 'step', 'youtubeUrl', 'channelId'];
 app.patch('/api/projects/:id', ah(async (req, res) => {
   const p = loadProject(req);
   if (p.job?.status === 'running') throw new UserError('El vídeo se está generando');
@@ -337,6 +337,7 @@ app.post('/api/projects/:id/generate', ah(async (req, res) => {
   if (isRunning(p.id)) return res.json(view(p));
   if (!p.audio?.ready || p.audio.stale) throw new UserError('Genera la voz antes de crear el vídeo');
   if (req.body.imageSource) p.imageSource = req.body.imageSource === 'flow' ? 'flow' : 'auto';
+  if (req.body.flowPrompts) p.flowPrompts = req.body.flowPrompts === 'ai' ? 'ai' : 'fast';
   if (!providers().image && p.imageSource !== 'flow') throw new UserError('No hay motor de imágenes configurado (GEMINI_API_KEY, OPENAI_API_KEY o FAL_KEY). Puedes crear las imágenes con Google Flow.', 503);
   if (!providers().llm) throw new UserError('No hay modelo de texto configurado.', 503);
   p.reviewImages = !!req.body.reviewImages;
