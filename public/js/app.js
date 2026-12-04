@@ -786,6 +786,7 @@ function viewGenerate() {
       <span class="grow">${t(s.label)}${s.status === 'running' || s.status === 'error' ? `<span class="sd">${esc(s.detail || '')}</span>` : ''}</span>${s.status === 'running' ? `<span class="pp">${Math.round((s.progress || 0) * 100)}%</span>` : ''}</div>`).join('');
     const extra = $('#gen-extra');
     if (j.status === 'error') extra.innerHTML = `<div class="status err">${icon('alert', 'ico')}<div class="grow">${esc(j.error)}</div><button class="btn btn-primary" id="retry">${icon('refresh')} ${t('Reintentar')}</button></div>`;
+    else if (j.status === 'running' && p.imageSource === 'flow' && j.current !== 'montage') extra.innerHTML = `<div class="status"><span class="spin"></span><div class="grow">Escribiendo los prompts de cada escena para Google Flow. Cuando termine, aquí aparecerá el panel con el botón <b>«Abrir Google Flow»</b> y los prompts para copiar.</div></div>`;
     else if (j.status === 'review' && p.imageSource === 'flow') {
       const missing = scenes.filter(s => s.status !== 'done' || !s.image).map(s => s.n);
       extra.innerHTML = `<div class="status" style="border-color:${missing.length ? 'rgba(245,158,11,.4)' : 'rgba(34,197,94,.45)'}"><div class="grow">${missing.length
