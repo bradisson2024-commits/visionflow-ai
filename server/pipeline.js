@@ -277,7 +277,7 @@ async function production(p, dir) {
 
   let fatal = null;
   const fail = e => { fatal ??= e; wake(); };
-  const quickFlow = p.imageSource === 'flow' && p.flowPrompts !== 'ai';
+  const quickFlow = p.flowPrompts !== 'ai'; // prompts al instante (Flow o automático)
 
   // Personaje (en paralelo; solo las escenas con personaje lo esperan)
   const charStage = stage('character');
@@ -315,10 +315,13 @@ async function production(p, dir) {
     }
     M.planMs = Date.now() - t0; M.planBatches = 0;
     mark('scenes', { status: 'done', detail: `${total} escenas` }, true);
-    if (stage('character').status !== 'done') mark('character', { status: 'done' }, true);
-    mark('prompts', { status: 'done', detail: `${total} prompts listos para Google Flow` }, true);
-    mark('images', { status: 'running' });
-    return 'review';
+    if (p.imageSource === 'flow') {
+      if (stage('character').status !== 'done') mark('character', { status: 'done' }, true);
+      mark('prompts', { status: 'done', detail: `${total} prompts listos para Google Flow` }, true);
+      mark('images', { status: 'running' });
+      return 'review';
+    }
+    mark('prompts', { status: 'done', detail: `${total} prompts visuales listos` }, true);
   }
 
   // Cola de imágenes ordenada por número de escena

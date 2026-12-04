@@ -7,12 +7,13 @@ import { AdaptiveLimiter } from '../queue.js';
 
 // Solicitudes simultáneas máximas por proveedor (ajustables con IMAGE_CONCURRENCY). La cola empieza más abajo
 // y sube sola mientras no haya errores 429; si aparecen, baja y espera lo que pide la API.
-const MAX = { gemini: 6, openai: 4, fal: 8 };
+const MAX = { gemini: 6, openai: 4, fal: 8, cloudflare: 24 };
 const limiters = {};
 export function imageLimiter() {
   const p = providers().image || 'none';
   const max = Number(process.env.IMAGE_CONCURRENCY) || MAX[p] || 4;
-  return (limiters[p] ??= new AdaptiveLimiter({ name: `imágenes:${p}`, max, start: Math.min(max, Number(process.env.IMAGE_CONCURRENCY_START) || 4) }));
+  const start = Number(process.env.IMAGE_CONCURRENCY_START) || (p === 'cloudflare' ? 16 : 4);
+  return (limiters[p] ??= new AdaptiveLimiter({ name: `imágenes:${p}`, max, start: Math.min(max, start) }));
 }
 
 const SIZES = { '16:9': '1536x1024', '9:16': '1024x1536', '1:1': '1024x1024' };
@@ -33,9 +34,11 @@ export async function generateImage(opts) {
 
 async function generateImageOnce({ prompt, aspect = '16:9', refs = [], out, quality }) {
   const p = providers().image;
-  if (!p) throw new UserError('No hay motor de imágenes configurado (GEMINI_API_KEY, OPENAI_API_KEY o FAL_KEY).', 503);
+  if (!p) throw new UserError('No hay motor de imágenes configurado (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN, GEMINI_API_KEY, OPENAI_API_KEY o FAL_KEY).', 503);
   refs = refs.filter(f => f && fs.existsSync(f));
   fs.mkdirSync(path.dirname(out), { recursive: true });
+
+  if (p === 'cloudflare') return cloudflareImage({ prompt, out });
 
   if (p === 'gemini') {
     const text = refs.length
@@ -89,5 +92,30 @@ async function generateImageOnce({ prompt, aspect = '16:9', refs = [], out, qual
   if (!url) throw new Error('fal.ai no devolvió ninguna imagen');
   if (url.startsWith('data:')) fs.writeFileSync(out, Buffer.from(url.split(',')[1], 'base64'));
   else fs.writeFileSync(out, Buffer.from(await (await fetchRetry(url)).arrayBuffer()));
+  return out;
+}
+
+/**
+ * Cloudflare Workers AI · FLUX.1 schnell. Devuelve JSON { result: { image: <base64 JPEG> } }.
+ * No admite imágenes de referencia: la identidad del personaje va escrita en el prompt (ficha del personaje).
+ */
+async function cloudflareImage({ prompt, out }) {
+  let res;
+  try {
+    res = await fetchRetry(`${cfg.cfBase}/client/v4/accounts/${encodeURIComponent(cfg.cfAccountId)}/ai/run/${cfg.cfImageModel}`, {
+      method: 'POST', headers: { authorization: `Bearer ${cfg.cfToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ prompt: prompt.slice(0, 2048), steps: cfg.cfSteps }),
+    }, { label: 'Cloudflare Workers AI', retries: 1, skipStatuses: [429] });
+  } catch (e) {
+    if (/neuron|daily free allocation|4006/i.test(e.message)) {
+      throw Object.assign(new UserError('Se acabó el cupo gratuito diario de Cloudflare (10.000 «neurons», unas 170 imágenes). Se renueva cada día a las 00:00 UTC (7:00 p. m. en Colombia).', 429), { quotaZero: true });
+    }
+    if (e.status === 401 || e.status === 403) throw Object.assign(new UserError('Cloudflare rechazó la clave: revisa CLOUDFLARE_ACCOUNT_ID y CLOUDFLARE_API_TOKEN en el archivo .env (el token necesita el permiso «Workers AI»).', e.status), { status: e.status });
+    throw e;
+  }
+  const data = await res.json();
+  const b64 = data?.result?.image;
+  if (!b64) throw new Error(`Cloudflare no devolvió ninguna imagen${data?.errors?.length ? `: ${JSON.stringify(data.errors).slice(0, 200)}` : ''}`);
+  fs.writeFileSync(out, Buffer.from(b64, 'base64'));
   return out;
 }

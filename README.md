@@ -87,6 +87,19 @@ La interfaz recibe el progreso **en tiempo real** (Server-Sent Events) y cada im
 con escenas preparadas, en proceso, completadas, pendientes y errores. Al terminar, la consola muestra las métricas reales
 de cada etapa (`[métricas …]`).
 
+## Imágenes gratis y rápidas con Cloudflare
+
+Con `CLOUDFLARE_ACCOUNT_ID` y `CLOUDFLARE_API_TOKEN` en `.env`, las imágenes se generan con **FLUX.1 schnell** en Cloudflare Workers AI (plan gratuito: 10.000 «neurons» al día, unas 170 imágenes; se renueva a las 00:00 UTC). Se envían hasta 24 a la vez (la cola baja sola si Cloudflare pide esperar).
+
+Medido con 3 Clics real y un simulador del API de Cloudflare (1,8 s por imagen), 4 núcleos de CPU, sin GPU:
+
+| Escenas | Imágenes listas | Vídeo completo |
+|---|---|---|
+| 33 | ~12 s | 45 s |
+| 165 | ~26 s | 191 s |
+
+El montaje (clips 1080p con movimiento) depende de la CPU: ~1,5 s por escena. FLUX.1 schnell no admite imagen de referencia: el personaje se mantiene con su ficha escrita en cada prompt.
+
 ## Imágenes con Google Flow
 
 Google Flow **no tiene API pública**, así que 3 Clics no se conecta a él ni lo automatiza (las herramientas que lo hacen usan su web interna sin autorización). En su lugar:

@@ -33,6 +33,12 @@ export const cfg = {
   falKey: env('FAL_KEY'),
   falImageModel: env('FAL_IMAGE_MODEL', 'fal-ai/flux/dev'),
   falEditModel: env('FAL_EDIT_MODEL', 'fal-ai/flux-pro/kontext'),
+  // Cloudflare Workers AI (plan gratuito: 10.000 «neurons» al día) con FLUX.1 schnell, un modelo rápido de 4 pasos.
+  cfAccountId: env('CLOUDFLARE_ACCOUNT_ID'),
+  cfToken: env('CLOUDFLARE_API_TOKEN'),
+  cfBase: env('CLOUDFLARE_API_BASE', 'https://api.cloudflare.com'),
+  cfImageModel: env('CLOUDFLARE_IMAGE_MODEL', '@cf/black-forest-labs/flux-1-schnell'),
+  cfSteps: Math.min(8, Math.max(1, Number(env('CLOUDFLARE_IMAGE_STEPS', '4')))),
   imageProvider: env('IMAGE_PROVIDER'),
   imageConcurrency: Math.max(1, Number(env('IMAGE_CONCURRENCY', '3'))),
 
@@ -43,7 +49,7 @@ export const cfg = {
   fps: 25,
 };
 
-const HAS = { anthropic: () => cfg.anthropicKey, gemini: () => cfg.geminiKey, openai: () => cfg.openaiKey, fal: () => cfg.falKey };
+const HAS = { anthropic: () => cfg.anthropicKey, gemini: () => cfg.geminiKey, openai: () => cfg.openaiKey, fal: () => cfg.falKey, cloudflare: () => cfg.cfAccountId && cfg.cfToken };
 const pick = (forced, order) => (forced && HAS[forced]?.() ? forced : order.find(p => HAS[p]())) || null;
 
 export function providers() {
@@ -51,7 +57,8 @@ export function providers() {
     llm: pick(cfg.llmProvider, ['anthropic', 'gemini', 'openai']),
     tts: [cfg.geminiKey && 'gemini', cfg.elevenKey && 'elevenlabs', cfg.openaiKey && 'openai'].filter(Boolean),
     stt: cfg.elevenKey ? 'elevenlabs' : cfg.openaiKey ? 'openai' : null,
-    image: pick(cfg.imageProvider, ['gemini', 'openai', 'fal']),
+    // Cloudflare primero: es gratuito y el más rápido de los disponibles.
+    image: pick(cfg.imageProvider, ['cloudflare', 'gemini', 'openai', 'fal']),
   };
 }
 
