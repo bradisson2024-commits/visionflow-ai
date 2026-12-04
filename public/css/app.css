@@ -365,3 +365,9 @@ details.panel[open] summary { margin-bottom: 14px; }
 .flow-prompts .fn { flex: none; min-width: 30px; height: 24px; padding: 0 6px; border-radius: 99px; display: grid; place-items: center; font-weight: 700; font-size: 12px; background: var(--card-2); }
 .flow-prompts .fpp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70ch; }
 @media (max-width: 640px) { .flow-steps > li { flex-wrap: wrap; } }
+
+/* App instalada en el celular: respetar la zona de la cámara/notch */
+@media (display-mode: standalone) {
+  .topbar { padding-top: max(12px, env(safe-area-inset-top)); }
+  body { padding-bottom: env(safe-area-inset-bottom); }
+}

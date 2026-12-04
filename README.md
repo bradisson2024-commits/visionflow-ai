@@ -128,3 +128,14 @@ server/
 public/           interfaz (HTML/CSS/JS sin compilación)
 data/             proyectos, audios, imágenes y vídeos generados (ignorado por git)
 ```
+
+## 3 Clics en el celular (app)
+
+3 Clics se puede instalar en el celular como una app (icono en la pantalla de inicio).
+El vídeo se sigue creando en el portátil: el celular es el control remoto.
+
+1. En el portátil abre 3 Clics (`npm start`). La ventana negra muestra
+   `En el celular (mismo Wi-Fi) → http://192.168.x.x:3000`.
+2. Si Windows pregunta por el firewall, marca **Redes privadas** y pulsa **Permitir**.
+3. En el celular (mismo Wi-Fi) abre esa dirección en Chrome (Android) o Safari (iPhone).
+4. Menú ⋮ → **Agregar a la pantalla de inicio** (iPhone: Compartir → **Añadir a pantalla de inicio**).

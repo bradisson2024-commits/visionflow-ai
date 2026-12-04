@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import multer from 'multer';
@@ -451,5 +452,9 @@ app.use((err, req, res, next) => {
 app.listen(cfg.port, () => {
   const pv = providers();
   console.log(`${cfg.appName} → http://localhost:${cfg.port}`);
+  const lan = Object.values(os.networkInterfaces()).flat()
+    .filter(a => a && a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.'))
+    .map(a => `http://${a.address}:${cfg.port}`);
+  if (lan.length) console.log(`En el celular (mismo Wi-Fi) → ${lan.join('  ó  ')}`);
   console.log(`Proveedores · texto: ${pv.llm || '—'} · voz: ${pv.tts.join(', ') || '—'} · transcripción: ${pv.stt || '—'} · imágenes: ${pv.image || '—'}`);
 });
