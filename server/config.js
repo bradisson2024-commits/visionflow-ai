@@ -11,7 +11,7 @@ export const config = {
   host: env.HOST || '0.0.0.0',
   dataDir: path.resolve(env.DATA_DIR || path.join(ROOT, 'data')),
   modelsDir: path.resolve(env.MODELS_DIR || path.join(ROOT, 'models')),
-  python: env.PYTHON || 'python3',
+  python: env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
   ffmpeg: env.FFMPEG_PATH || 'ffmpeg',
   ffprobe: env.FFPROBE_PATH || 'ffprobe',
   // Proveedores (las claves nunca salen del servidor)

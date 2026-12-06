@@ -7,7 +7,7 @@
   "engines": { "node": ">=22.13" },
   "scripts": {
     "setup": "npm install && npm --prefix web install && npm run setup:kokoro && npm run build",
-    "setup:kokoro": "pip install -r server/tts/requirements.txt && node scripts/fetch-kokoro.mjs",
+    "setup:kokoro": "node scripts/setup-kokoro.mjs",
     "build": "npm --prefix web run build",
     "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/index.js",
     "dev": "node --watch --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/index.js",

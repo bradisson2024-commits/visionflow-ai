@@ -17,7 +17,9 @@ export function run(cmd, args, { timeout = 30 * 60e3 } = {}) {
 }
 export const ffmpeg = args => run(config.ffmpeg, ['-hide_banner', '-nostdin', '-y', '-loglevel', 'error', ...args]);
 /** FFmpeg con prioridad baja de CPU: la voz (Kokoro) y la interfaz no se frenan mientras se montan escenas. */
-export const ffmpegLow = args => run('nice', ['-n', '10', config.ffmpeg, '-hide_banner', '-nostdin', '-y', '-loglevel', 'error', ...args]);
+export const ffmpegLow = args => (process.platform === 'win32' // Windows no tiene «nice»
+  ? ffmpeg(args)
+  : run('nice', ['-n', '10', config.ffmpeg, '-hide_banner', '-nostdin', '-y', '-loglevel', 'error', ...args]));
 export async function probe(file) {
   const { out } = await run(config.ffprobe, ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file]);
   return JSON.parse(out);
