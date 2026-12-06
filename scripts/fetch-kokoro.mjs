@@ -21,7 +21,15 @@ fs.mkdirSync(DIR, { recursive: true });
 async function get(url) {
   const r = await fetch(url, { redirect: 'follow' });
   if (!r.ok) throw new Error(`${r.status} ${url}`);
-  return Buffer.from(await r.arrayBuffer());
+  const total = Number(r.headers.get('content-length')) || 0;
+  const chunks = []; let got = 0, shown = -1;
+  for await (const c of r.body) { // progreso visible: el modelo pesa ~310 MB y sin esto parece colgado
+    chunks.push(c); got += c.length;
+    const mb = Math.floor(got / 1048576);
+    if (total > 5e6 && process.stdout.isTTY && mb !== shown) { shown = mb; process.stdout.write(`\r   ${mb} / ${Math.round(total / 1048576)} MB (${Math.floor(got / total * 100)} %)   `); }
+  }
+  if (total > 5e6 && process.stdout.isTTY) process.stdout.write('\n');
+  return Buffer.concat(chunks);
 }
 async function npmTarFiles(pkg) {
   const meta = await (await fetch(`https://registry.npmjs.org/${pkg.replace('/', '%2F')}/latest`)).json();
@@ -61,7 +69,7 @@ for (const [name, f] of Object.entries(FILES)) {
 }
 for (const d of fs.readdirSync(DIR)) if (d.startsWith('.npm-')) fs.rmSync(path.join(DIR, d), { recursive: true, force: true });
 // Paquete de voces (npz) que usa kokoro-onnx
-execFileSync(process.env.PYTHON || 'python3', ['-c', `
+execFileSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-c', `
 import numpy as np, sys, os
 d = sys.argv[1]
 v = {n: np.fromfile(os.path.join(d, n + '.bin'), dtype=np.float32).reshape(-1, 1, 256) for n in ['ef_dora', 'em_alex', 'em_santa']}
