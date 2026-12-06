@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'vf-unit-'));
-const { isoDuration, parseVideoId } = await import('../server/providers/youtube.js');
+process.env.YOUTUBE_API_KEY = 'test-key';
+const { isoDuration, parseVideoId, findChannels, findViralVideos } = await import('../server/providers/youtube.js');
 const { createLimiter, createInflight, retry } = await import('../server/limiter.js');
 const { buildNarration, sceneFrames, FPS, SR } = await import('../server/render.js');
 const { wavHeader, wavInfo } = await import('../server/providers/media.js');
@@ -51,4 +52,54 @@ test('número de escenas según duración', () => {
 test('prompt con personaje fijo solo en estilos con personaje', () => {
   const s = getStyle('stickman'); assert.match(buildImagePrompt(s, s.defaultCharacter, 'x'), /red scarf/);
   assert.doesNotMatch(buildImagePrompt(getStyle('cinematic'), 'zzz', 'x'), /zzz/);
+});
+
+// Respuestas con la forma exacta de YouTube Data API v3 (search.list, videos.list, channels.list)
+const daysAgo = d => new Date(Date.now() - d * 86400e3).toISOString();
+const FIX = {
+  search: { items: [{ id: { kind: 'youtube#video', videoId: 'vidAAAAAAA1' } }, { id: { kind: 'youtube#video', videoId: 'vidBBBBBBB2' } }, { id: { kind: 'youtube#video', videoId: 'vidCCCCCCC3' } }] },
+  videos: { items: [
+    { id: 'vidAAAAAAA1', snippet: { title: 'Roma cayó así', channelId: 'UCnew', channelTitle: 'Nuevo Canal', publishedAt: daysAgo(10), thumbnails: { high: { url: 'x' } }, defaultAudioLanguage: 'es' }, statistics: { viewCount: '900000', likeCount: '40000', commentCount: '1200' }, contentDetails: { duration: 'PT8M12S' } },
+    { id: 'vidBBBBBBB2', snippet: { title: 'Historia antigua', channelId: 'UCbig', channelTitle: 'Canal Grande', publishedAt: daysAgo(20), thumbnails: { high: { url: 'y' } } }, statistics: { viewCount: '300000' }, contentDetails: { duration: 'PT20M' } },
+    { id: 'vidCCCCCCC3', snippet: { title: 'Vídeo pequeño', channelId: 'UCnew', channelTitle: 'Nuevo Canal', publishedAt: daysAgo(5), thumbnails: { high: { url: 'z' } } }, statistics: { viewCount: '5000' }, contentDetails: { duration: 'PT45S' } },
+  ] },
+  channels: { items: [
+    { id: 'UCnew', snippet: { title: 'Nuevo Canal', publishedAt: daysAgo(120), country: 'MX', thumbnails: { medium: { url: 'a' } } }, statistics: { subscriberCount: '12000', viewCount: '2500000', videoCount: '14', hiddenSubscriberCount: false } },
+    { id: 'UCbig', snippet: { title: 'Canal Grande', publishedAt: daysAgo(3000) }, statistics: { subscriberCount: '2000000', viewCount: '900000000', videoCount: '900', hiddenSubscriberCount: false } },
+  ] },
+};
+function mockYouTube() {
+  const calls = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (url, opt) => {
+    const u = new URL(url); calls.push(u.pathname.split('/').pop());
+    assert.equal(opt.headers['x-goog-api-key'], 'test-key');
+    return new Response(JSON.stringify(FIX[u.pathname.split('/').pop()]), { status: 200 });
+  };
+  return { calls, restore: () => { globalThis.fetch = orig; } };
+}
+test('buscador de canales: filtra, puntúa canales jóvenes y no afirma monetización', async () => {
+  const m = mockYouTube();
+  try {
+    const res = await findChannels({ q: 'historia', maxSubs: 500000, pages: 1 });
+    assert.equal(res.length, 1, 'el canal de 2 M se excluye por máx. suscriptores');
+    const c = res[0];
+    assert.equal(c.id, 'UCnew'); assert.equal(c.ageDays, 120); assert.equal(c.viewsPerSub, 208);
+    assert.equal(c.topVideos[0].id, 'vidAAAAAAA1');
+    assert.equal(c.monetization.confirmed, false);
+    assert.match(c.monetization.note, /no publica/);
+    assert.ok(c.score > 50 && c.insights.length >= 2);
+    const n = m.calls.length;
+    await findChannels({ q: 'historia', maxSubs: 500000, pages: 1 });
+    assert.equal(m.calls.length, n, 'la segunda búsqueda sale de caché (sin gastar cuota)');
+  } finally { m.restore(); }
+});
+test('buscador de vídeos virales: mínimo de vistas, canal pequeño creciendo, orden por vistas/día', async () => {
+  const m = mockYouTube();
+  try {
+    const v = await findViralVideos({ q: 'roma', minViews: 10000, range: '7d' });
+    assert.deepEqual(v.map(x => x.id), ['vidAAAAAAA1', 'vidBBBBBBB2']);
+    assert.equal(v[0].duration, 492); assert.equal(v[0].channelSubs, 12000);
+    assert.equal(v[0].smallChannelViral, true); assert.equal(v[1].smallChannelViral, false);
+  } finally { m.restore(); }
 });

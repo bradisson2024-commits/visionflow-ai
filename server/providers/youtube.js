@@ -71,7 +71,8 @@ function mapVideo(v, ch) {
 }
 
 const DATE_RANGES = { '7d': 7, '30d': 30, '90d': 90, '365d': 365, all: null };
-const publishedAfter = r => (DATE_RANGES[r] ? new Date(Date.now() - DATE_RANGES[r] * 86400e3).toISOString() : undefined);
+// Redondeado al día: así la misma búsqueda reutiliza la caché y no gasta 100 unidades de cuota otra vez
+const publishedAfter = r => (DATE_RANGES[r] ? new Date(Date.now() - DATE_RANGES[r] * 86400e3).toISOString().slice(0, 10) + 'T00:00:00Z' : undefined);
 
 async function searchVideoIds({ q, lang, region, range, pages = 1, duration }) {
   const ids = [];

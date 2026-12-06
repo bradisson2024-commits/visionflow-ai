@@ -44,6 +44,7 @@ await page.locator('.channel-panel').waitFor();
 await page.waitForFunction(() => !!document.querySelector('.style-select')?.selectedOptions[0]?.textContent.includes('Stickman'));
 const urlBefore = page.url();
 log('panel del canal visible y selector superior actualizado; sin recarga:', page.url() === urlBefore);
+await page.waitForTimeout(500);
 const chans = await page.evaluate(() => fetch('/api/channels').then(r => r.json()));
 if (!chans.channels.length) throw new Error('El canal no se guardó');
 log('canal guardado en servidor:', chans.channels[0].name, chans.channels[0].style_id);
@@ -113,41 +114,71 @@ log('voz MP3:', fs.statSync(path.join(OUT, `${tag}-voz.mp3`)).size, 'bytes');
 if (editor) {
   const pid = page.url().split('/').pop();
   const get = () => page.evaluate(id => fetch(`/api/projects/${id}`).then(r => r.json()), pid);
+  // espera a que el MP4 final cambie (nuevo montaje) y el proyecto vuelva a estar listo
+  const newVideo = async (prev, timeout = 240000) => {
+    const t = Date.now();
+    while (Date.now() - t < timeout) {
+      const j = await get();
+      if (j.project.status === 'ready' && j.project.video && j.project.video !== prev) return j;
+      if (j.project.status === 'attention' || j.project.status === 'error') throw new Error('Proyecto con errores: ' + j.project.error);
+      await page.waitForTimeout(300);
+    }
+    throw new Error('Tiempo agotado esperando el nuevo MP4');
+  };
   const before = await get();
   const s0 = before.scenes[0];
-  const ta = page.locator('.narration').first();
-  await ta.fill(s0.narration + ' Y esto lo cambia todo.');
-  await page.waitForFunction(id => fetch(`/api/projects/${id}`).then(r => r.json()).then(j => j.scenes[0].narration.endsWith('lo cambia todo.')), pid, { timeout: 10000 });
-  log('autoguardado del texto OK');
-  await page.waitForFunction(() => document.querySelector('.player video'), null, { timeout: 120000 });
-  await page.waitForFunction(id => fetch(`/api/projects/${id}`).then(r => r.json()).then(j => j.project.status === 'ready'), pid, { timeout: 180000, polling: 1000 });
+  let te = Date.now();
+  await page.locator('.narration').first().fill(s0.narration + ' Y esto lo cambia todo.');
+  await newVideo(before.project.video);
   const after = await get();
-  const sameImages = after.scenes.every((s, i) => s.image === before.scenes[i].image);
-  log('tras editar texto: imágenes sin regenerar =', sameImages, '· audio escena 1 cambiado =', after.scenes[0].audio !== s0.audio);
+  const a0 = after.scenes.find(x => x.id === s0.id);
+  log(`editar texto → MP4 rehecho en ${((Date.now() - te) / 1000).toFixed(1)} s · voz de esa escena regenerada = ${a0.audio !== s0.audio} · resto de voces intactas = ${after.scenes.slice(1).every((x, i) => x.audio === before.scenes[i + 1].audio)} · imágenes intactas = ${after.scenes.every((x, i) => x.image === before.scenes[i].image)}`);
+
+  te = Date.now();
   await page.locator('.scene').nth(1).getByTitle('Subir').click();
-  await page.waitForFunction(([id, sid]) => fetch(`/api/projects/${id}`).then(r => r.json()).then(j => j.scenes[0].id === sid), [pid, before.scenes[1].id], { timeout: 10000 });
-  log('reordenar OK');
+  await newVideo(after.project.video);
+  const re = await get();
+  log(`reordenar → orden guardado = ${re.scenes[0].id === after.scenes[1].id} · MP4 rehecho en ${((Date.now() - te) / 1000).toFixed(1)} s · imágenes/voces reutilizadas = ${re.scenes.every(x => after.scenes.some(y => y.image === x.image && y.audio === x.audio))}`);
+
+  te = Date.now();
   await page.locator('.scene').first().getByText('+ Añadir escena después').click();
-  await page.getByPlaceholder('Narración de la nueva escena…').fill('Mientras tanto, miles de obreros trabajaban sin descanso bajo el sol.');
+  await page.getByPlaceholder('Narración de la nueva escena…').fill('Mientras tanto, el gato se acurruca junto al fuego y empieza a ronronear.');
   await page.getByRole('button', { name: 'Añadir', exact: true }).click();
-  await page.waitForFunction(([id, n]) => fetch(`/api/projects/${id}`).then(r => r.json()).then(j => j.scenes.length === n + 1), [pid, before.scenes.length], { timeout: 60000 });
-  log('añadir escena OK');
+  await newVideo(re.project.video);
+  const ad = await get();
+  log(`añadir escena → ${ad.scenes.length} escenas, imagen+voz nuevas y MP4 rehecho en ${((Date.now() - te) / 1000).toFixed(1)} s`);
+
+  te = Date.now();
   page.once('dialog', d => d.accept());
   await page.locator('.scene').nth(1).getByTitle('Eliminar escena').click();
-  await page.waitForFunction(([id, n]) => fetch(`/api/projects/${id}`).then(r => r.json()).then(j => j.scenes.length === n), [pid, before.scenes.length], { timeout: 10000 });
-  log('eliminar escena OK');
+  await newVideo(ad.project.video);
+  const de = await get();
+  log(`eliminar escena → ${de.scenes.length} escenas · MP4 rehecho en ${((Date.now() - te) / 1000).toFixed(1)} s`);
+
+  te = Date.now();
+  await page.locator('.scene').nth(2).getByRole('button', { name: /Regenerar imagen/ }).click();
+  await newVideo(de.project.video);
+  const rg = await get();
+  log(`regenerar 1 imagen → solo esa cambia = ${rg.scenes.filter((x, i) => x.image !== de.scenes[i].image).length === 1} · voces intactas = ${rg.scenes.every((x, i) => x.audio === de.scenes[i].audio)} · ${((Date.now() - te) / 1000).toFixed(1)} s`);
+
+  te = Date.now();
   await page.getByRole('button', { name: 'Voz', exact: true }).click();
-  await page.locator('.panel .voice', { hasText: 'Dora' }).click();
-  const tv = Date.now();
-  await page.waitForFunction(id => fetch(`/api/projects/${id}`).then(r => r.json()).then(j => j.project.voice === 'ef_dora' && j.project.status === 'ready'), pid, { timeout: 240000, polling: 1000 });
-  const afterVoice = await get();
-  log(`cambio de voz completo y MP4 rehecho en ${((Date.now() - tv) / 1000).toFixed(1)} s · imágenes conservadas =`, afterVoice.scenes.every(s => after.scenes.some(a => a.image === s.image) || before.scenes.some(b => b.image === s.image)) || 'nueva escena');
+  await page.locator('.panel .voice', { hasText: 'Santa' }).click();
+  await newVideo(rg.project.video);
+  const vz = await get();
+  log(`cambiar voz a Santa → todas las voces regeneradas = ${vz.scenes.every((x, i) => x.audio !== rg.scenes[i].audio)} · imágenes intactas = ${vz.scenes.every((x, i) => x.image === rg.scenes[i].image)} · ${((Date.now() - te) / 1000).toFixed(1)} s`);
+
+  te = Date.now();
   await page.getByRole('button', { name: 'Montaje', exact: true }).click();
-  const tm = Date.now();
   await page.locator('label', { hasText: 'Transición' }).locator('select').selectOption('fade');
-  await page.waitForFunction(id => fetch(`/api/projects/${id}`).then(r => r.json()).then(j => j.project.montage.transition === 'fade' && j.project.status === 'ready'), pid, { timeout: 240000, polling: 500 });
-  const afterM = await get();
-  log(`cambio de transición: MP4 rehecho en ${((Date.now() - tm) / 1000).toFixed(1)} s · imágenes y voz sin regenerar =`, afterM.scenes.every((s, i) => s.image === afterVoice.scenes[i].image && s.audio === afterVoice.scenes[i].audio));
+  await newVideo(vz.project.video);
+  const mt = await get();
+  log(`cambiar transición → imágenes y voces intactas = ${mt.scenes.every((x, i) => x.image === vz.scenes[i].image && x.audio === vz.scenes[i].audio)} · MP4 rehecho en ${((Date.now() - te) / 1000).toFixed(1)} s`);
+
+  te = Date.now();
+  await page.locator('label', { hasText: 'Música de fondo' }).locator('select').selectOption('calm');
+  await newVideo(mt.project.video);
+  log(`añadir música → MP4 rehecho en ${((Date.now() - te) / 1000).toFixed(1)} s (solo mezcla de audio)`);
   await page.screenshot({ path: path.join(OUT, `${tag}-4-editor.png`), fullPage: !mobile });
 }
 

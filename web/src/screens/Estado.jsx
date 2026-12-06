@@ -10,7 +10,7 @@ export default function Estado() {
     <div>
       <header className="topbar"><h1>Estado y costes</h1></header>
       <div className="status-grid">
-        <div className="panel"><h3>Voz</h3><b>{s.tts.engine}</b><p className={s.tts.status === 'ready' ? 'ok' : 'bad'}>{s.tts.status === 'ready' ? `✓ Listo · ${s.tts.info.voices.length} voces · ${s.tts.info.threads} hilos` : s.tts.error || s.tts.status}</p><small className="muted">Coste: 0 € (se ejecuta en tu servidor)</small></div>
+        <div className="panel"><h3>Voz</h3><b>{s.tts.engine}</b><p className={s.tts.status === 'ready' ? 'ok' : 'bad'}>{s.tts.status === 'ready' ? `✓ Listo · ${s.tts.info.voices.length} voces · ${s.tts.info.workers} procesos × ${s.tts.info.threads} hilos` : s.tts.error || s.tts.status}</p><small className="muted">Coste: 0 € (se ejecuta en tu servidor)</small></div>
         <div className="panel"><h3>Imágenes</h3><b>{s.image.name}</b><p className={s.image.fast ? 'ok' : 'warn-t'}>{s.image.fast ? `✓ Rápido · ${s.image.concurrency} en paralelo` : '⚠ Modo gratuito lento'}</p><small className="muted">{s.image.cost}</small>
           {!s.image.fast && <p className="small">Para alcanzar ~17 s por lote añade en <code>.env</code> una de: <code>FAL_KEY</code> (fal.ai, de pago) o <code>CLOUDFLARE_ACCOUNT_ID</code> + <code>CLOUDFLARE_API_TOKEN</code> (cuota gratuita diaria) o <code>POLLINATIONS_KEY</code>.</p>}</div>
         <div className="panel"><h3>Guiones (IA de texto)</h3><b>{s.llm.provider}</b><small className="muted">{s.llm.cost}</small></div>

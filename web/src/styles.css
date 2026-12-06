@@ -35,7 +35,7 @@ h3 { margin: 0 0 8px; font-size: 15px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* layout */
-.shell { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+.shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
 .side { position: sticky; top: 0; height: 100vh; border-right: 1px solid var(--line); padding: 18px 12px; display: flex; flex-direction: column; gap: 18px; background: #0b0d11; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; } .brand img { width: 28px; } .brand b { color: var(--gold); }
 .brand.big { font-size: 24px; justify-content: center; } .brand.big img { width: 40px; }
@@ -43,7 +43,7 @@ h3 { margin: 0 0 8px; font-size: 15px; }
 .side nav a { color: var(--text); padding: 10px 12px; border-radius: 10px; display: flex; gap: 10px; }
 .side nav a.on, .side nav a:hover { background: var(--card); } .side nav a.on { color: var(--gold); }
 .me { margin-top: auto; font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; }
-.main { padding: 22px 28px 140px; max-width: 1240px; width: 100%; }
+.main { padding: 22px 28px 140px; max-width: 1240px; width: 100%; min-width: 0; }
 .tabbar { display: none; }
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
 section { margin-bottom: 26px; }
@@ -161,7 +161,11 @@ code { background: var(--bg2); padding: 1px 5px; border-radius: 5px; font-size: 
 
 /* móvil */
 @media (max-width: 860px) {
-  .shell { grid-template-columns: 1fr; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  html, body { overflow-x: hidden; }
+  .title-input { width: 100%; font-size: 18px; }
+  .project .topbar > div { min-width: 0; flex: 1; }
+  .downloads .btn { flex: 1 1 45%; justify-content: center; }
   .side { display: none; }
   .main { padding: 14px 12px 170px; }
   .tabbar { display: flex; position: fixed; bottom: 0; left: 0; right: 0; background: #0b0d11; border-top: 1px solid var(--line); z-index: 30; padding-bottom: env(safe-area-inset-bottom); }

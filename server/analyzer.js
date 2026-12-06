@@ -63,9 +63,10 @@ export function startUploadAnalysis(userId, file, notes = '') {
       const dur = Number(info.format?.duration || 0);
       const v = info.streams.find(s => s.codec_type === 'video');
       if (!v) throw new Error('El archivo no contiene vídeo');
-      // Cortes de escena reales (cambio de plano > 30 %)
-      const { err } = await run(config.ffmpeg, ['-hide_banner', '-nostdin', '-i', file.path, '-vf', "scale=320:-2,select='gt(scene,0.3)',showinfo", '-an', '-f', 'null', '-']);
-      const cuts = [...err.matchAll(/pts_time:([\d.]+)/g)].map(m => +(+m[1]).toFixed(2));
+      // Cambios de plano: muestreo a 5 fps para detectar también fundidos (no solo cortes secos); se ignoran fundidos de entrada/salida
+      const { err } = await run(config.ffmpeg, ['-hide_banner', '-nostdin', '-i', file.path, '-vf', "fps=5,scale=320:-2,select='gt(scene,0.18)',showinfo", '-an', '-f', 'null', '-']);
+      const cuts = [...err.matchAll(/pts_time:([\d.]+)/g)].map(m => +(+m[1]).toFixed(2)).filter(t => t > 0.6 && t < dur - 0.6)
+        .filter((t, i, a) => i === 0 || t - a[i - 1] > 0.8);
       // Silencios (para estimar proporción de voz/música)
       let silence = 0;
       if (info.streams.some(s => s.codec_type === 'audio')) {
@@ -91,7 +92,7 @@ export function startUploadAnalysis(userId, file, notes = '') {
       };
       let visual = null;
       if (config.geminiKey && frames.length) visual = await geminiFrames(frames).catch(e => `No se pudo inspeccionar: ${e.message}`);
-      const basis = `Medición real con FFmpeg (duración, ${cuts.length} cortes de plano, silencios, volumen) y ${frames.length} fotogramas extraídos.` +
+      const basis = `Medición real con FFmpeg (duración, ${cuts.length} cambios de plano detectados, silencios, volumen) y ${frames.length} fotogramas extraídos.` +
         (visual ? ' Fotogramas inspeccionados visualmente con Gemini.' : ' Los fotogramas NO se inspeccionaron con IA visual (falta GEMINI_API_KEY): el estilo visual es hipótesis.') +
         (notes ? ' Incluye la transcripción/notas aportadas por el usuario.' : ' Sin transcripción del audio.');
       const analysis = await chat([{ role: 'system', content: SYS }, { role: 'user', content:
