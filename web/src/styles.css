@@ -159,6 +159,18 @@ dl { display: grid; grid-template-columns: 180px 1fr; gap: 8px 14px; } dt { colo
 table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; } th, td { text-align: left; padding: 4px; border-bottom: 1px solid var(--line); }
 code { background: var(--bg2); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
 
+/* publicar */
+.publish h4 { margin: 14px 0 6px; font-size: 14px; color: var(--muted); }
+.title-opt { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.publish textarea { margin-bottom: 6px; font-size: 14px; }
+.thumb-form { display: grid; gap: 10px; } .thumb-form label { display: grid; gap: 4px; font-size: 14px; }
+.thumb-form label.check { display: flex; gap: 8px; align-items: center; }
+.scene-pick { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+.pick { border: 2px solid var(--line); border-radius: 8px; padding: 0; background: none; cursor: pointer; flex: none; }
+.pick.on { border-color: var(--gold); } .pick img { width: 110px; aspect-ratio: 16/9; object-fit: cover; display: block; border-radius: 6px; }
+.thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-top: 12px; }
+.thumb-item { display: grid; gap: 6px; } .thumb-item img { width: 100%; border-radius: 8px; }
+
 /* móvil */
 @media (max-width: 860px) {
   .shell { grid-template-columns: minmax(0, 1fr); }

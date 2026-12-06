@@ -19,9 +19,11 @@ Sin ninguna clave la plataforma funciona entera y **gratis**, pero las imágenes
 1. **Crear vídeo**: eliges nicho, escribes el tema (o pulsas «💡 Ideas»), haces clic en un estilo (se resalta al instante, se crea o actualiza tu canal y aparece el panel inferior), y eliges formato, duración y voz (▶ para oír la muestra).
 2. **🎬 Crear vídeo automáticamente**: un solo clic. Se abre el proyecto y lo ves avanzar en tiempo real: guion → voz e imágenes **a la vez** → cada escena se monta en cuanto tiene su imagen y su voz → MP4 final. La galería se rellena conforme llega cada imagen.
 3. **Editor** (en el mismo proyecto): cambias texto (se guarda solo), regeneras o subes una imagen, reordenas, añades o borras escenas, fijas una duración mínima, cambias voz o velocidad, transición, movimiento de cámara y música. Solo se rehace lo afectado.
-4. **Descargas**: MP4, voz en MP3 y WAV, y el guion en texto.
-5. **Buscador**: canales ganadores (jóvenes, con muchas vistas por suscriptor) y vídeos virales, con filtros de idioma, país, fecha, vistas y suscriptores.
-6. **Analizador**: pega un enlace de YouTube o sube un vídeo; obtienes gancho, estructura, ritmo y una idea mejorada, y con un clic se produce un vídeo **nuevo y original**.
+4. **Descargas**: MP4, voz en MP3 y WAV, subtítulos SRT y el guion en texto.
+5. **Subtítulos automáticos** (pestaña Montaje): abajo, centrados estilo Shorts o sin ellos. Se queman en el MP4 con la fuente incluida (DejaVu Sans Bold) y se sincronizan con el inicio y fin reales de la voz de cada escena (el texto se reparte por longitud y pausas; no es alineación palabra a palabra).
+6. **Publicar**: genera 5 títulos, descripción, 15 etiquetas, hashtags y textos de miniatura. Los capítulos usan los tiempos reales de cada escena y solo se añaden si cumplen las reglas de YouTube (primero en 0:00, ≥ 3, cada uno ≥ 10 s, vídeo ≥ 30 s); si no, se indica. Miniaturas 1280×720 con texto grande y degradado, a partir de una escena (instantáneo) o de una imagen nueva generada con IA.
+7. **Buscador**: canales ganadores (jóvenes, con muchas vistas por suscriptor) y vídeos virales, con filtros de idioma, país, fecha, vistas y suscriptores.
+8. **Analizador**: pega un enlace de YouTube o sube un vídeo; obtienes gancho, estructura, ritmo y una idea mejorada, y con un clic se produce un vídeo **nuevo y original**.
 
 ## Arquitectura
 
@@ -52,7 +54,8 @@ Los estilos «Con personaje» tienen una **ficha maestra** (stickman: siempre la
 
 ## Pruebas y resultados reales (4 vCPU, sin GPU)
 
-`npm test` — 10 pruebas unitarias (colas, deduplicación, sincronía de audio, buscador de YouTube con respuestas en formato de la API, caché de cuota).
+`npm test` — 12 pruebas unitarias (colas, deduplicación, sincronía de audio, buscador de YouTube con respuestas en formato de la API, caché de cuota, subtítulos/SRT y reglas de capítulos).
+`node test/e2e-publish.mjs` — subtítulos, SRT, SEO y miniaturas en navegador sobre un proyecto existente.
 `npm run bench -- 3 5 10 20` — flujo completo con tiempos. `npm run e2e` — navegador real (Chromium), también `--mobile` (iPhone 13) y `--editor`.
 
 **Voz (Kokoro, medido):** modelo fp32 con 4 hilos, 7,6 s de audio en 1,6 s (0,21× tiempo real); el int8 era 4,4× más lento y se descartó. Pool de 2 procesos: +11 % de rendimiento.
@@ -73,6 +76,8 @@ Los estilos «Con personaje» tienen una **ficha maestra** (stickman: siempre la
 **Objetivo de 17 s para las imágenes:** con un proveedor rápido todas las imágenes de 3–20 escenas llegan en ~2 s tras el guion (dentro del objetivo; las cifras de fal.ai son estimadas con su latencia publicada, no medidas, porque no hay clave configurada). Con el modo gratuito sin clave es imposible por el límite de Pollinations.
 
 **Editor (medido en navegador):** editar texto → MP4 nuevo en 6,5 s (solo esa voz) · reordenar 3,5 s · añadir escena 8,5 s · borrar 6,3 s · regenerar 1 imagen 4,7 s · cambiar voz (todas) 11 s, imágenes intactas · cambiar transición 5,7 s · añadir música 1,3 s.
+
+**Subtítulos, SEO y miniaturas (medido en navegador, proyecto real de 5 escenas, 37 s):** activar o cambiar subtítulos → MP4 nuevo en 8,4 s, imágenes y voz intactas · SEO completo en 7,5–8,4 s (Pollinations texto) · miniatura desde escena 0,1–0,2 s · miniatura con imagen IA nueva 3,4 s (si no hay espera por el límite de 45 s). «Regenerar SEO» usa una semilla nueva para no recibir la respuesta cacheada. Sin errores de consola, también en móvil (Pixel 7).
 
 **Móvil (iPhone 13 emulado):** flujo completo hasta reproducir y descargar el MP4, sin errores de consola.
 

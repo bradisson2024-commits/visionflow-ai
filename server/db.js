@@ -52,6 +52,11 @@ CREATE TABLE IF NOT EXISTS usage (
 );
 `);
 
+// Migraciones aditivas (columnas nuevas en bases ya existentes)
+for (const [t, c] of [['projects', 'seo TEXT'], ['projects', "thumbs TEXT NOT NULL DEFAULT '[]'"]]) {
+  try { db.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`); } catch { /* ya existe */ }
+}
+
 export const uid = (p = '') => p + crypto.randomBytes(9).toString('base64url');
 export const now = () => Date.now();
 export const hash = (...parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24);

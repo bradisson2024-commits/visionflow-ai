@@ -103,3 +103,24 @@ test('buscador de vídeos virales: mínimo de vistas, canal pequeño creciendo, 
     assert.equal(v[0].smallChannelViral, true); assert.equal(v[1].smallChannelViral, false);
   } finally { m.restore(); }
 });
+
+test('subtítulos: bloques cortos, tiempos dentro de la voz y SRT válido', async () => {
+  const { chunkText, sceneCues, toSrt } = await import('../server/subtitles.js');
+  const text = 'Hace dos mil años, los romanos movían agua durante kilómetros sin bombas, usando únicamente gravedad.';
+  const chunks = chunkText(text, 7);
+  assert.equal(chunks.join(' '), text.replace(/\s+/g, ' '));
+  assert.ok(chunks.every(c => c.split(' ').length <= 9 && !/ sin$/.test(c)));
+  const cues = sceneCues(text, 0.12, 6, false);
+  assert.equal(cues[0].start, 0.12);
+  assert.ok(Math.abs(cues.at(-1).end - 6.12) < 1e-9);
+  assert.match(toSrt(cues), /^1\n00:00:00,120 --> 00:00:0\d,\d{3}\nHace dos mil años,/);
+});
+
+test('SEO: capítulos que cumplen las reglas de YouTube', async () => {
+  const { pickChapters } = await import('../server/publish.js');
+  const starts = [0, 7.9, 14.2, 21, 28];
+  const raw = [1, 2, 3, 4, 5].map(n => ({ scene: n, title: 'C' + n }));
+  assert.deepEqual(pickChapters(raw, starts, 35).map(c => c.at), []); // 0, 14.2 y 28 dejaría el último con 7 s → menos de 3 válidos
+  assert.deepEqual(pickChapters(raw, starts, 45).map(c => c.at), [0, 14.2, 28]);
+  assert.deepEqual(pickChapters(raw, starts, 25), []); // vídeo < 30 s
+});

@@ -30,7 +30,7 @@ export const projectDir = pid => userDir('projects', pid);
 export function getProject(id) {
   const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
   if (!p) return null;
-  return { ...p, montage: { ...DEFAULT_MONTAGE, ...J(p.montage) }, timings: J(p.timings), source: J(p.source, null) };
+  return { ...p, montage: { ...DEFAULT_MONTAGE, ...J(p.montage) }, timings: J(p.timings), source: J(p.source, null), seo: J(p.seo, null), thumbs: J(p.thumbs, []) };
 }
 export const getScenes = pid => db.prepare('SELECT * FROM scenes WHERE project_id = ? ORDER BY idx').all(pid);
 const exists = f => !!f && fs.existsSync(f);
@@ -67,7 +67,8 @@ export function publicScene(s) {
 }
 export function publicProject(p) {
   if (!p) return null;
-  return { ...p, video: p.video_path && exists(p.video_path) ? url(p.video_path) + '?v=' + (p.video_key || '') : null, video_path: undefined, user_id: undefined };
+  return { ...p, video: p.video_path && exists(p.video_path) ? url(p.video_path) + '?v=' + (p.video_key || '') : null, video_path: undefined, user_id: undefined,
+    thumbs: (p.thumbs || []).filter(exists).map(url) };
 }
 
 // ---------- claves ----------
@@ -80,7 +81,7 @@ const audioKey = (p, s) => hash('tts', s.narration, p.voice, p.speed);
 function segKey(p, scenes, i) {
   const s = scenes[i], n = scenes[i + 1], m = p.montage;
   return hash('seg3', s.image_key, s.audio_samples, s.min_seconds, m.transition === 'crossfade' && n ? n.image_key : null,
-    i === 0, i === scenes.length - 1, m.transition, m.motion, m.quality, p.format, i % 4);
+    i === 0, i === scenes.length - 1, m.transition, m.motion, m.quality, p.format, i % 4, m.subtitles, m.subtitles !== 'none' ? s.narration : null);
 }
 
 // ---------- tareas ----------

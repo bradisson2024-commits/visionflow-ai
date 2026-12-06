@@ -23,15 +23,15 @@ async function gemini(messages, { json, temperature }) {
 // Pollinations anónimo limita a 1 respuesta cada 45 s por IP (respuesta 402 FREE_LIMIT con "Retry after Ns").
 // Se respeta el tiempo que indica el propio servicio; con POLLINATIONS_KEY no hay espera.
 let nextTextAt = 0;
-async function pollinations(messages, { json, temperature, attempt = 0 }) {
+async function pollinations(messages, { json, temperature, attempt = 0, seed = 0 }) {
   const key = process.env.POLLINATIONS_KEY || '';
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let i = 0; i < 4; i++) {
     const wait = nextTextAt - Date.now();
     if (!key && wait > 0) await new Promise(r => setTimeout(r, wait));
     const r = await fetch(key ? 'https://gen.pollinations.ai/v1/chat/completions' : 'https://text.pollinations.ai/openai', {
       method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
       // la semilla cambia en cada reintento: Pollinations cachea respuestas idénticas (también las defectuosas)
-      body: JSON.stringify({ model: 'openai', messages, temperature, seed: attempt * 1009 + 7, ...(json ? { response_format: { type: 'json_object' } } : {}) }),
+      body: JSON.stringify({ model: 'openai', messages, temperature, seed: (seed + attempt * 1009 + i * 31 + 7) % 2147483647, ...(json ? { response_format: { type: 'json_object' } } : {}) }),
       signal: AbortSignal.timeout(150000),
     });
     const text = await r.text();
@@ -60,11 +60,11 @@ export async function parseJson(text) {
 }
 
 /** Chat con el proveedor configurado. Con json:true devuelve el objeto ya parseado (reintenta si no es válido). */
-export async function chat(messages, { json = false, temperature = 0.8 } = {}) {
+export async function chat(messages, { json = false, temperature = 0.8, seed = 0 } = {}) {
   const prov = llmProvider();
   const fn = prov === 'gemini' ? gemini : pollinations;
   return retry(async attempt => {
-    const out = await fn(messages, { json, temperature, attempt });
+    const out = await fn(messages, { json, temperature, attempt, seed });
     trackUsage('llm', prov, 0);
     return json ? await parseJson(out) : out;
   }, { tries: 3 });

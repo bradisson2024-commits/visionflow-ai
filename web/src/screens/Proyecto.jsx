@@ -3,6 +3,7 @@ import { api, fmtTime, fmtDur } from '../api.js';
 import { STATUS } from './Proyectos.jsx';
 import VoicePicker from '../components/VoicePicker.jsx';
 import SceneCard from '../components/SceneCard.jsx';
+import Publicar from '../components/Publicar.jsx';
 
 export default function Proyecto({ id, catalog }) {
   const [project, setProject] = useState(null);
@@ -73,13 +74,14 @@ export default function Proyecto({ id, catalog }) {
             <a className="btn primary" href={`/api/projects/${id}/download/mp4`}>⬇ Descargar MP4</a>
             <a className="btn" href={`/api/projects/${id}/download/mp3`}>⬇ Voz MP3</a>
             <a className="btn" href={`/api/projects/${id}/download/wav`}>⬇ Voz WAV</a>
+            <a className="btn" href={`/api/projects/${id}/download/srt`}>⬇ Subtítulos SRT</a>
             <a className="btn" href={`/api/projects/${id}/download/script`}>⬇ Guion</a>
           </div>
         </div>
       )}
 
       <div className="tabs">
-        {[['escenas', 'Escenas'], ['voz', 'Voz'], ['montaje', 'Montaje'], ['estilo', 'Estilo y personaje']].map(([k, t]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t}</button>)}
+        {[['escenas', 'Escenas'], ['voz', 'Voz'], ['montaje', 'Montaje'], ['estilo', 'Estilo y personaje'], ['publicar', 'Publicar']].map(([k, t]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t}</button>)}
       </div>
 
       {tab === 'voz' && (
@@ -91,6 +93,7 @@ export default function Proyecto({ id, catalog }) {
       {tab === 'montaje' && (
         <div className="panel form">
           <p className="muted small">Cambiar el montaje no regenera imágenes ni voz: solo se vuelven a montar las escenas afectadas.</p>
+          <label>Subtítulos <select value={m.subtitles || 'none'} onChange={e => patch({ montage: { subtitles: e.target.value } })}><option value="bottom">Abajo</option><option value="center">Centrados (estilo Shorts)</option><option value="none">Sin subtítulos</option></select></label>
           <label>Transición <select value={m.transition} onChange={e => patch({ montage: { transition: e.target.value } })}><option value="crossfade">Fundido encadenado</option><option value="fade">Fundido a negro</option><option value="cut">Corte directo</option></select></label>
           <label>Movimiento de cámara <select value={m.motion} onChange={e => patch({ montage: { motion: e.target.value } })}><option value="auto">Automático (alterna)</option><option value="zoom-in">Acercar</option><option value="zoom-out">Alejar</option><option value="pan-right">Paneo a la derecha</option><option value="pan-left">Paneo a la izquierda</option><option value="none">Sin movimiento</option></select></label>
           <label>Música de fondo <select value={m.music} onChange={e => patch({ montage: { music: e.target.value } })}>{catalog.music.filter(x => x.id !== 'custom' || m.musicPath).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
@@ -108,6 +111,7 @@ export default function Proyecto({ id, catalog }) {
           <button className="btn" onClick={() => confirm('Se reescribirá el guion completo y se regenerarán voz e imágenes. ¿Continuar?') && act(() => api.post(`/api/projects/${id}/script`))}>✎ Reescribir guion completo</button>
         </div>
       )}
+      {tab === 'publicar' && <Publicar project={project} scenes={scenes} act={act} id={id} />}
       {tab === 'escenas' && (
         <div className="scenes">
           {project.status === 'script' && !n && <div className="writing">✍️ Escribiendo el guion… las imágenes y la voz empiezan en cuanto termine.</div>}

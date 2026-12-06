@@ -9,7 +9,8 @@ import { bus } from './bus.js';
 import { STYLES, NICHES, FORMATS, getStyle } from './styles.js';
 import { VOICES, startKokoro, kokoroStatus, synthesize } from './tts/kokoro.js';
 import * as P from './pipeline.js';
-import { MUSIC_PRESETS } from './render.js';
+import { MUSIC_PRESETS, buildSrt } from './render.js';
+import { generateSeo, makeThumbnail } from './publish.js';
 import { ffmpeg } from './providers/media.js';
 import { suggestTopics, promptForNarration } from './script.js';
 import { imageProvider, imageConcurrency, PROVIDER_INFO } from './providers/image.js';
@@ -175,7 +176,7 @@ app.patch('/api/projects/:id', auth, H(async (req, res) => {
   if (b.format !== undefined && FORMATS[b.format]) set.format = b.format;
   if (b.montage !== undefined) {
     const m = { ...p.montage };
-    for (const k of ['transition', 'motion', 'music', 'musicVolume', 'quality']) if (b.montage[k] !== undefined) m[k] = b.montage[k];
+    for (const k of ['transition', 'motion', 'music', 'musicVolume', 'quality', 'subtitles']) if (b.montage[k] !== undefined) m[k] = b.montage[k];
     set.montage = JSON.stringify(m);
   }
   const keys = Object.keys(set);
@@ -243,12 +244,44 @@ app.get('/api/projects/:id/download/:kind', auth, H(async (req, res) => {
     await ffmpeg(['-i', wav, '-c:a', 'libmp3lame', '-b:a', '160k', mp3]);
     return res.download(mp3, `${safe}.mp3`);
   }
+  if (k === 'srt') {
+    const scenes = P.getScenes(p.id);
+    if (scenes.some(s => !s.audio_samples)) throw bad('La narración aún no está completa', 409);
+    res.setHeader('content-disposition', `attachment; filename="${encodeURIComponent(safe)}.srt"`);
+    return res.type('application/x-subrip; charset=utf-8').send(buildSrt(scenes, FORMATS[p.format] || FORMATS['16:9']));
+  }
+  if (k === 'thumb') {
+    const f = p.thumbs[Number(req.query.i) || 0];
+    if (!f || !fs.existsSync(f)) throw bad('Miniatura no encontrada', 404);
+    return res.download(f, `${safe}-miniatura.jpg`);
+  }
   if (k === 'script') {
     const txt = P.getScenes(p.id).map((s, i) => `ESCENA ${i + 1} [${s.part}]\nNarración: ${s.narration}\nVisual: ${s.visual || ''}\nPrompt: ${s.prompt}\n`).join('\n');
     res.setHeader('content-disposition', `attachment; filename="${encodeURIComponent(safe)}.txt"`);
     return res.type('text/plain; charset=utf-8').send(`${p.title}\n\n${txt}`);
   }
   throw bad('Tipo de descarga no válido');
+}));
+
+// ---------- publicación: SEO y miniaturas ----------
+app.post('/api/projects/:id/seo', auth, H(async (req, res) => {
+  const p = ownProject(req);
+  const scenes = P.getScenes(p.id);
+  if (!scenes.length || scenes.some(s => !s.audio_samples)) throw bad('Espera a que la narración esté lista (los capítulos usan sus tiempos reales)', 409);
+  const seo = await generateSeo(p, scenes);
+  db.prepare('UPDATE projects SET seo = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(seo), now(), p.id);
+  res.json(full(p.id));
+}));
+app.post('/api/projects/:id/thumbnail', auth, H(async (req, res) => {
+  const p = ownProject(req);
+  const b = req.body || {};
+  const scenes = P.getScenes(p.id);
+  const scene = scenes.find(s => s.id === b.sceneId) || scenes.find(s => s.image_status === 'done');
+  const out = await makeThumbnail({ project: p, scene, text: String(b.text || '').slice(0, 60), color: b.color, ai: !!b.ai, dir: P.projectDir(p.id) });
+  const thumbs = [out, ...p.thumbs].slice(0, 8);
+  for (const old of p.thumbs.filter(f => !thumbs.includes(f))) fs.rmSync(old, { force: true });
+  db.prepare('UPDATE projects SET thumbs = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(thumbs), now(), p.id);
+  res.json(full(p.id));
 }));
 
 // ---------- escenas (editor) ----------

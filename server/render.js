@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
 import { ffmpeg, ffmpegLow, wavInfo, wavHeader } from './providers/media.js';
+import { sceneCues, writeSceneAss, filterPath, FONT_DIR, toSrt } from './subtitles.js';
 
 export const FPS = config.fps;
 export const SR = 24000;                // Kokoro
@@ -10,7 +11,7 @@ export const LEAD = 0.12, TAIL = 0.33;  // silencio antes y después de cada fra
 export const TRANS_FRAMES = 12;         // 0,48 s de transición
 
 export const MOTIONS = ['zoom-in', 'pan-right', 'zoom-out', 'pan-left'];
-export const DEFAULT_MONTAGE = { transition: 'crossfade', motion: 'auto', music: 'none', musicVolume: 0.12, quality: 'fast' };
+export const DEFAULT_MONTAGE = { transition: 'crossfade', motion: 'auto', music: 'none', musicVolume: 0.12, quality: 'fast', subtitles: 'bottom' };
 
 /** Fotogramas de una escena: duración de la voz + silencios, con mínimo opcional fijado por el usuario. */
 export function sceneFrames(scene) {
@@ -61,6 +62,12 @@ export async function renderSegment({ scene, next, idx, isFirst, isLast, montage
     fc += `;[a][b]xfade=transition=fade:duration=${(TRANS_FRAMES / FPS).toFixed(3)}:offset=${((F - TRANS_FRAMES) / FPS).toFixed(3)}[x]`;
     last = 'x';
   }
+  // Subtítulos de la escena: la voz empieza exactamente en LEAD y dura audio_samples / SR
+  let assFile = null;
+  if (montage.subtitles && montage.subtitles !== 'none' && scene.narration) {
+    assFile = writeSceneAss({ cues: sceneCues(scene.narration, LEAD, (scene.audio_samples || 0) / SR, H > W), W, H, mode: montage.subtitles, out: out + '.ass' });
+    fc += `;[${last}]subtitles=filename='${filterPath(assFile)}':fontsdir='${filterPath(FONT_DIR)}'[s]`; last = 's';
+  }
   const fades = [];
   if (isFirst) fades.push(`fade=t=in:st=0:d=0.3`);
   if (montage.transition === 'fade' && !isFirst) fades.push(`fade=t=in:st=0:d=0.25`);
@@ -70,6 +77,7 @@ export async function renderSegment({ scene, next, idx, isFirst, isLast, montage
   const tmp = out + '.tmp.mp4';
   await ffmpegLow([...args, '-filter_complex', fc, '-map', `[${last}]`, '-frames:v', String(F), ...encodeArgs(montage.quality), '-an', '-movflags', '+faststart', tmp]);
   fs.renameSync(tmp, out);
+  if (assFile) fs.rmSync(assFile, { force: true });
   return { frames: F };
 }
 
@@ -122,4 +130,21 @@ export async function renderFinal({ segments, narration, music, musicVolume, out
   await ffmpeg([...args, ...map, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-shortest', '-movflags', '+faststart', tmp]);
   fs.renameSync(tmp, out);
   fs.rmSync(list, { force: true });
+}
+
+/** Subtítulos SRT de todo el vídeo (para subirlos a YouTube como pista aparte). */
+export function buildSrt(scenes, fmt) {
+  let offset = 0;
+  const cues = [];
+  for (const s of scenes) {
+    for (const c of sceneCues(s.narration, LEAD, (s.audio_samples || 0) / SR, fmt.h > fmt.w)) cues.push({ ...c, start: c.start + offset, end: c.end + offset });
+    offset += sceneFrames(s) / FPS;
+  }
+  return toSrt(cues);
+}
+
+/** Capítulos de YouTube (mm:ss) a partir del inicio real de cada escena. */
+export function sceneStarts(scenes) {
+  let t = 0;
+  return scenes.map(s => { const start = t; t += sceneFrames(s) / FPS; return start; });
 }
