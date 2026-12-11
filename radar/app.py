@@ -72,6 +72,17 @@ def download(url: str, out_dir: Path) -> tuple[Path, str, float, list]:
 
 
 # ---------- 2. transcribe ----------
+def load_audio(video: Path, sr: int):
+    """Decode audio with ffmpeg to mono float32 (avoids PyAV version clashes)."""
+    import numpy as np
+
+    raw = subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+        check=True, capture_output=True,
+    ).stdout
+    return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768
+
+
 def transcribe(video: Path) -> tuple[list[dict], list[dict], str]:
     global _whisper
     from faster_whisper import WhisperModel
@@ -79,7 +90,7 @@ def transcribe(video: Path) -> tuple[list[dict], list[dict], str]:
     with _whisper_lock:
         if _whisper is None:
             _whisper = WhisperModel(WHISPER_MODEL, device="auto", compute_type="int8")
-        segments, info = _whisper.transcribe(str(video), word_timestamps=True, vad_filter=True)
+        segments, info = _whisper.transcribe(load_audio(video, 16000), word_timestamps=True, vad_filter=True)
         segs, words = [], []
         for s in segments:
             segs.append({"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()})
@@ -179,13 +190,9 @@ def audio_energy(video: Path) -> list[float]:
 
     sr = 8000
     try:
-        raw = subprocess.run(
-            ["ffmpeg", "-loglevel", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
-            check=True, capture_output=True,
-        ).stdout
+        audio = load_audio(video, sr)
     except subprocess.CalledProcessError:
         return []
-    audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768
     n = len(audio) // sr
     if n == 0:
         return []
