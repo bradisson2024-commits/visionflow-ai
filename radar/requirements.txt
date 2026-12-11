@@ -3,3 +3,4 @@ fastapi
 uvicorn[standard]
 yt-dlp
 faster-whisper
+numpy

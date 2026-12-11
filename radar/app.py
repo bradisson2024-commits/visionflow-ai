@@ -49,7 +49,7 @@ def _update(job_id: str, **kw):
 
 
 # ---------- 1. download ----------
-def download(url: str, out_dir: Path) -> tuple[Path, str, float]:
+def download(url: str, out_dir: Path) -> tuple[Path, str, float, list]:
     import yt_dlp
 
     opts = {
@@ -68,7 +68,7 @@ def download(url: str, out_dir: Path) -> tuple[Path, str, float]:
     files = list(out_dir.glob("source.*"))
     if not files:
         raise RuntimeError("No se pudo descargar el video.")
-    return files[0], info.get("title") or "video", duration
+    return files[0], info.get("title") or "video", duration, info.get("heatmap") or []
 
 
 # ---------- 2. transcribe ----------
@@ -169,6 +169,94 @@ def snap_to_segments(clips: list[dict], segs: list[dict], req: ScanRequest) -> l
     return out
 
 
+# ---------- 3b. free mode (no API key): heatmap + audio energy ----------
+STOPWORDS = set("""que de la el en y a los las un una por con para no se lo es su al del como mas más pero sus le ya o este esta si porque muy sin sobre también me hay donde quien desde todo nos durante uno les ni contra otros ese eso ante ellos e esto mí antes algunos qué unos yo otro otras otra él tanto esa estos mucho quienes nada muchos cual poco ella estar estas algunas algo nosotros mi mis tú te ti tu tus ellas nosotras vosotros os mío mía tuyo suyo the and to of a in is it you that he was for on are with as i his they be at one have this from or had by but not what all were we when your can said there use an each which she do how their if will up other about out many then them these so some her would make like him into time has look two more write go see number no way could people my than first been call who its now find long down day did get come made may part going just really know think yeah okay ok""".split())
+
+
+def audio_energy(video: Path) -> list[float]:
+    """Loudness per second, 0..1."""
+    import numpy as np
+
+    sr = 8000
+    try:
+        raw = subprocess.run(
+            ["ffmpeg", "-loglevel", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+            check=True, capture_output=True,
+        ).stdout
+    except subprocess.CalledProcessError:
+        return []
+    audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768
+    n = len(audio) // sr
+    if n == 0:
+        return []
+    rms = np.sqrt((audio[: n * sr].reshape(n, sr) ** 2).mean(axis=1))
+    lo, hi = np.percentile(rms, 5), np.percentile(rms, 98)
+    return list(np.clip((rms - lo) / max(hi - lo, 1e-6), 0, 1))
+
+
+def free_moments(segs, heatmap, energy, req: ScanRequest) -> list[dict]:
+    def heat_at(t):
+        for h in heatmap:
+            if h["start_time"] <= t < h["end_time"]:
+                return h["value"]
+        return 0.0
+
+    def seg_score(s):
+        dur = max(s["end"] - s["start"], 0.5)
+        secs = range(int(s["start"]), max(int(s["end"]), int(s["start"]) + 1))
+        en = sum(energy[i] for i in secs if i < len(energy)) / max(len(secs), 1) if energy else 0
+        pace = min(len(s["text"].split()) / dur / 3.5, 1.0)
+        punch = 0.3 if re.search(r"[!?¡¿]", s["text"]) else 0
+        base = 0.45 * en + 0.35 * pace + 0.2 * punch
+        if heatmap:
+            base = 0.7 * heat_at((s["start"] + s["end"]) / 2) + 0.3 * base
+        return base
+
+    scores = [seg_score(s) for s in segs]
+    cands = []
+    for i in range(len(segs)):
+        j, total = i, 0.0
+        while j < len(segs) and segs[j]["end"] - segs[i]["start"] <= req.max_seconds:
+            total += scores[j] * (segs[j]["end"] - segs[j]["start"])
+            dur = segs[j]["end"] - segs[i]["start"]
+            if dur >= req.min_seconds:
+                hook = 0.15 if re.search(r"[!?¡¿]", segs[i]["text"]) else 0
+                cands.append((total / dur + hook + scores[i] * 0.3, segs[i]["start"], segs[j]["end"], i, j))
+            j += 1
+    cands.sort(reverse=True)
+    chosen = []
+    for c in cands:
+        if all(c[2] <= o[1] or c[1] >= o[2] for o in chosen):
+            chosen.append(c)
+        if len(chosen) == req.clips:
+            break
+    if not chosen:
+        return []
+    top = chosen[0][0] or 1
+    all_words = re.findall(r"[a-záéíóúñü]{5,}", " ".join(s["text"] for s in segs).lower())
+    freq = {}
+    for w in all_words:
+        if w not in STOPWORDS:
+            freq[w] = freq.get(w, 0) + 1
+    topic = [w for w, _ in sorted(freq.items(), key=lambda x: -x[1])[:3]]
+    clips = []
+    for sc, start, end, i, j in chosen:
+        first = segs[i]["text"]
+        words = first.split()
+        clips.append({
+            "start": round(max(0, start - 0.15), 2),
+            "end": round(end + 0.25, 2),
+            "title": " ".join(words[:8]) + ("…" if len(words) > 8 else ""),
+            "hook": first,
+            "viral_score": int(min(97, 60 + 37 * sc / top)),
+            "why": "Una de las partes que más repiten los espectadores." if heatmap
+                   else "Pico de energía y ritmo en el audio.",
+            "caption": first,
+            "hashtags": topic + ["viral", "parati", "shorts"],
+        })
+    return sorted(clips, key=lambda c: -c["viral_score"])
+
+
 # ---------- 4. cut vertical clips ----------
 def _ass_time(t: float) -> str:
     t = max(t, 0)
@@ -232,13 +320,23 @@ def run_job(job_id: str, req: ScanRequest):
     d.mkdir(exist_ok=True)
     try:
         _update(job_id, status="downloading", message="Descargando video…")
-        src, title, _ = download(req.url, d)
+        src, title, _, heatmap = download(req.url, d)
         _update(job_id, title=title, status="transcribing", message="Transcribiendo audio…")
         segs, words, lang = transcribe(src)
         if not segs:
             raise RuntimeError("No se detectó voz en el video.")
         _update(job_id, status="analyzing", message="Buscando los momentos más virales…")
-        clips = find_moments(title, segs, req)
+        clips, mode = None, "gratis"
+        if os.getenv("ANTHROPIC_API_KEY", "").startswith("sk-ant-"):
+            try:
+                clips, mode = find_moments(title, segs, req), "claude"
+            except Exception:
+                clips = None  # no credit / bad key: use the free mode
+        if not clips:
+            clips = free_moments(segs, heatmap, audio_energy(src), req)
+        if not clips:
+            raise RuntimeError("No encontré partes con la duración pedida. Prueba con otra duración.")
+        _update(job_id, mode=mode)
         results = []
         for i, c in enumerate(clips, 1):
             _update(job_id, status="cutting", message=f"Cortando clip {i} de {len(clips)}…")

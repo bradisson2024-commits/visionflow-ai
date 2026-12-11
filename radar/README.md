@@ -6,7 +6,9 @@ Pega el link de un video (YouTube, TikTok, Instagram, X, etc.) y el radar te dev
 
 1. **Descarga** el video (`yt-dlp`).
 2. **Transcribe** el audio con marcas de tiempo por palabra (`faster-whisper`, corre en tu PC, gratis).
-3. **Claude** (`claude-opus-5-5`) lee la transcripción y elige los momentos con más potencial viral (gancho en los primeros 3 s, que se entienda solo, buen remate).
+3. Elige los momentos con más potencial viral:
+   - **Modo gratis** (sin clave): usa las partes *más repetidas* por los espectadores de YouTube y los picos de energía y ritmo del audio. No cuesta nada.
+   - **Modo Claude** (opcional, de pago): si pones una clave `ANTHROPIC_API_KEY` con saldo, Claude (`claude-opus-5-5`) lee la transcripción y elige los momentos con más gancho, y escribe títulos, descripciones y hashtags mejores. Si la clave falla o no tiene saldo, usa el modo gratis automáticamente.
 4. **Corta** cada clip en formato vertical con fondo desenfocado y subtítulos estilo karaoke (`ffmpeg`).
 
 ## Instalación
@@ -16,7 +18,6 @@ Necesitas Python 3.10+ y [ffmpeg](https://ffmpeg.org/download.html).
 ```bash
 cd radar
 pip install -r requirements.txt
-ant auth login        # o: export ANTHROPIC_API_KEY=tu_clave
 uvicorn app:app --port 8000
 ```
 
