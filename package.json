@@ -1,0 +1,17 @@
+{
+  "name": "visionflow-ai",
+  "version": "0.1.0",
+  "description": "Radar de productos digitales de Brasil + creador de ebooks originales en español",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "puppeteer": "^23.11.1"
+  }
+}

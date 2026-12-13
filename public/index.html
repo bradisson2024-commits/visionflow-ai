@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VisionFlow · Radar y creador de ebooks</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Vision<span>Flow</span> <small>ebooks</small></div>
+  <nav>
+    <button data-tab="radar" class="active">🇧🇷 Radar Brasil</button>
+    <button data-tab="crear">✍️ Crear ebook</button>
+    <button data-tab="mis">📚 Mis ebooks</button>
+  </nav>
+  <div id="modo" class="pill"></div>
+</header>
+
+<main>
+  <!-- RADAR -->
+  <section id="tab-radar" class="tab active">
+    <div class="card">
+      <h2>¿Qué se está vendiendo en Brasil?</h2>
+      <p class="muted">Busca ebooks y PDFs con señales de venta en Hotmart, Kiwify, Eduzz y Amazon Brasil, y mide si hay hueco en español.
+        Después crea <b>tu propia versión original</b>: mismo problema, contenido nuevo.</p>
+      <div class="row">
+        <input id="nicho" placeholder="Nicho (opcional): finanzas, bebés, low carb, perros, ansiedad…">
+        <button id="btnRadar" class="primary">Buscar oportunidades</button>
+      </div>
+      <details class="sub">
+        <summary>Analizar una página de venta concreta</summary>
+        <div class="row"><input id="urlAnalizar" placeholder="https://… (página de venta)"></div>
+        <textarea id="textoAnalizar" rows="3" placeholder="…o pegue aquí el texto de la página si no se puede abrir"></textarea>
+        <button id="btnAnalizar">Analizar</button>
+      </details>
+    </div>
+    <div id="radarRes"></div>
+  </section>
+
+  <!-- CREAR -->
+  <section id="tab-crear" class="tab">
+    <div id="paso1" class="card paso">
+      <h2>¿Sobre qué será tu ebook?</h2>
+      <p class="muted">Describe el tema, para quién es y qué debería lograr el lector. Con eso te propongo 3 enfoques.</p>
+      <textarea id="descripcion" rows="5" placeholder="Ej.: Finanzas personales para jóvenes de 20 a 30 años que viven de quincena en quincena: salir de deudas, ahorrar e invertir desde cero."></textarea>
+      <button id="btnAngulos" class="primary big">Proponer 3 ideas</button>
+    </div>
+
+    <div id="paso2" class="card paso hidden">
+      <h2>Elige el enfoque</h2>
+      <p class="muted">Tres formas de convertir tu tema en un ebook que la gente quiera comprar.</p>
+      <div id="angulos"></div>
+      <button class="link" data-volver="paso1">← Elegir otro tema</button>
+    </div>
+
+    <div id="paso3" class="card paso hidden">
+      <h2>Aprueba el texto de tu portada</h2>
+      <label>Título <input id="titulo"></label>
+      <label>Subtítulo <input id="subtitulo"></label>
+      <label>Autor (opcional) <input id="autor" placeholder="Su nombre o marca"></label>
+      <label>¿Qué tan largo lo quieres? <b id="paginasTxt"></b>
+        <input id="paginas" type="range" min="15" max="150" step="5" value="25"></label>
+      <p class="muted small" id="planTxt"></p>
+      <label>Estilo de las ilustraciones
+        <select id="estilo">
+          <option value="editorial">Editorial moderno</option>
+          <option value="vector">Vector minimalista</option>
+          <option value="cinematico">Fotografía cinematográfica</option>
+          <option value="acuarela">Acuarela</option>
+        </select></label>
+      <button id="btnCrear" class="primary big">Aprobar y crear mi ebook</button>
+      <button class="link" data-volver="paso2">← Volver</button>
+    </div>
+
+    <div id="paso4" class="card paso hidden">
+      <h2>Construyendo tu ebook</h2>
+      <p class="muted" id="construyendoTitulo"></p>
+      <ol id="pasos" class="pasos"></ol>
+      <div class="barra"><div id="barra"></div></div>
+      <p id="mensaje" class="mensaje"></p>
+      <div id="miniaturas" class="miniaturas"></div>
+      <div id="eligePortada" class="hidden">
+        <h3>Elige tu portada para terminar</h3>
+        <div id="portadas" class="portadas"></div>
+      </div>
+      <button id="btnCancelar" class="link">Detener</button>
+    </div>
+
+    <div id="paso5" class="card paso hidden">
+      <h2>🎉 Tu ebook está listo</h2>
+      <div class="listo">
+        <img id="portadaFinal" alt="Portada">
+        <div>
+          <p id="infoFinal" class="muted"></p>
+          <a id="descargar" class="btn primary big" download>Descargar PDF</a>
+          <a id="abrir" class="btn" target="_blank">Abrir el PDF en otra pestaña</a>
+          <div class="extra">
+            <h3>🎁 Bonos</h3>
+            <p class="muted small">4 PDFs cortos para vender junto al ebook: checklist, plantilla, reto de 30 días y guía rápida.</p>
+            <button id="btnBonos">Crear 4 bonos</button>
+            <ul id="bonos"></ul>
+          </div>
+          <div class="extra">
+            <h3>🛒 Página de venta</h3>
+            <div class="row">
+              <input id="precio" placeholder="Precio (ej.: US$ 9,90)">
+              <input id="enlacePago" placeholder="Enlace de pago (Hotmart, Mercado Pago…)">
+            </div>
+            <button id="btnVenta">Crear página de venta</button>
+            <p id="venta"></p>
+          </div>
+        </div>
+      </div>
+      <button class="link" id="btnNuevo">+ Crear otro ebook</button>
+    </div>
+  </section>
+
+  <!-- MIS EBOOKS -->
+  <section id="tab-mis" class="tab">
+    <div id="misLista" class="mis"></div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>
