@@ -27,6 +27,8 @@ set PORT=3210
 for /f "tokens=2 delims==" %%a in ('findstr /b "PORT=" .env') do set PORT=%%a
 
 echo.
+rem Si quedo abierta una version anterior del programa en ese puerto, se cierra
+for /f "tokens=5" %%p in ('netstat -ano ^| findstr /R /C:":%PORT% .*LISTENING"') do taskkill /F /PID %%p >nul 2>&1
 echo Arrancando VisionFlow en http://localhost:%PORT%
 echo Para cerrar el programa, cierre esta ventana.
 rem Abre el navegador cuando el programa ya esta listo (espera 5 segundos)
