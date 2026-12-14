@@ -18,6 +18,20 @@ mismo problema, contenido nuevo, listo para vender.
 4. **🛒 Página de venta** en HTML con su precio y enlace de pago (Hotmart, Mercado Pago…).
 5. **📚 Mis ebooks**: todo se guarda en la carpeta `salida/` y no se pierde al cerrar la página.
 
+## Portadas profesionales
+
+Hay 3 formas de conseguir la portada, de mejor a más sencilla:
+
+1. **Automática con Gemini Image** (`COVER_MODE=ia`): la IA diseña la portada **completa con el título escrito**,
+   con un sujeto protagonista del tema y 3 estilos (foto cálida con título serif, impacto con letras gruesas,
+   minimalista luminosa). El programa **lee la portada para comprobar que el título está bien escrito**; si no, reintenta
+   y, si vuelve a fallar, usa el plan B. Requiere que su clave de Gemini tenga acceso al modelo de imágenes
+   (puede tener costo: unos US$ 0,04 por imagen).
+2. **Gratis con la app de Gemini**: en la pantalla de portadas, pulse "Copiar texto del diseño", péguelo en
+   gemini.google.com, descargue la imagen y súbala con "Subir mi portada". También sirve una portada de Canva.
+   Puede cambiar la portada después con "Cambiar portada" y el PDF se vuelve a montar.
+3. **Plan B automático**: arte de fondo + título rotulado por el programa (siempre bien escrito).
+
 ## Todo gratis
 
 | Pieza | Herramienta |
@@ -54,6 +68,7 @@ mismo problema, contenido nuevo, listo para vender.
 | `GEMINI_TEXT_MODEL` | Modelo de texto (por defecto `gemini-2.5-flash`) |
 | `GEMINI_IMAGE_MODEL` | Modelo de imágenes (por defecto `gemini-2.5-flash-image`) |
 | `IMAGE_PROVIDER` | `gemini`, `pollinations` o `none` |
+| `COVER_MODE` | `ia` (portada completa hecha por la IA) o `diseno` (arte + título rotulado) |
 | `CHROME_PATH` | Ruta a Chrome, si quiere usar uno ya instalado |
 | `PORT` | Puerto (por defecto 3000) |
 
@@ -63,7 +78,8 @@ mismo problema, contenido nuevo, listo para vender.
   (rankings, afiliados, anuncios, reseñas). Verifique antes de invertir.
 - El nivel gratuito de Gemini limita las peticiones por minuto y por día. El programa espera y reintenta,
   pero un ebook largo (100+ páginas) puede tardar o agotar la cuota del día.
-- La generación de imágenes con Gemini puede no estar incluida en el nivel gratuito; en ese caso se usa Pollinations.
+- La generación de imágenes con Gemini puede no estar incluida en el nivel gratuito; en ese caso se usa Pollinations,
+  que ahora limita mucho el uso anónimo (error 402) y añade marca de agua (el programa la recorta).
 
 ## Estructura
 

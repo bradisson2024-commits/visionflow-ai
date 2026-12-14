@@ -57,9 +57,16 @@ details.sub { margin-top: 14px; } details.sub summary { cursor: pointer; color: 
 .listo .btn { margin: 6px 0; } .extra { border-top: 1px solid var(--line); margin-top: 18px; }
 .extra ul { padding-left: 1.2em; } .extra a { color: var(--acc); }
 
-/* Mis ebooks */
-.mis { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 16px; }
-.mis a { color: var(--text); text-decoration: none; font-size: 14px; } .mis img { width: 100%; border-radius: 8px; aspect-ratio: 3/4; object-fit: cover; background: var(--card); }
+.propia { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 6px; } .propia a { color: var(--acc); }
+.propia .row { flex-wrap: wrap; margin: 8px 0; } .subir { cursor: pointer; margin: 6px 0; }
+
+/* Mis ebooks: galería */
+.galeria { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px; margin-top: 16px; }
+.libro { background: #1c2330; border: 1px solid var(--line); border-radius: 14px; padding: 10px 10px 14px; color: var(--text); text-decoration: none; transition: .15s; }
+.libro:hover { transform: translateY(-4px); border-color: var(--acc); }
+.libro img, .sin-portada { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 8px; display: block; box-shadow: 0 8px 20px rgba(0,0,0,.45); background: #0f141c; }
+.libro .nicho { display: block; margin: 10px 2px 4px; color: var(--acc); font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.libro b { display: block; margin: 0 2px; font-size: 14px; line-height: 1.3; }
 
 .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: #3a1d1d; border: 1px solid #7a3434; color: #ffd7d7; padding: 12px 18px; border-radius: 10px; max-width: 90vw; }
 .spin::after { content: ''; display: inline-block; width: 12px; height: 12px; margin-left: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -1px; }

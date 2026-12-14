@@ -83,6 +83,13 @@
       <div id="eligePortada" class="hidden">
         <h3>Elige tu portada para terminar</h3>
         <div id="portadas" class="portadas"></div>
+        <div class="propia">
+          <h3>¿Quieres una portada con el título dibujado por la IA, gratis?</h3>
+          <p class="muted small">1) Copia el texto de un diseño · 2) Pégalo en <a href="https://gemini.google.com" target="_blank">gemini.google.com</a> y pídele la imagen ·
+            3) Descárgala y súbela aquí. También puedes subir una portada hecha en Canva.</p>
+          <div class="row" id="copiarPrompts"></div>
+          <label class="btn subir">📤 Subir mi portada<input type="file" accept="image/*" class="subirPortada" hidden></label>
+        </div>
       </div>
       <button id="btnCancelar" class="link">Detener</button>
     </div>
@@ -95,6 +102,7 @@
           <p id="infoFinal" class="muted"></p>
           <a id="descargar" class="btn primary big" download>Descargar PDF</a>
           <a id="abrir" class="btn" target="_blank">Abrir el PDF en otra pestaña</a>
+          <label class="btn subir">🔄 Cambiar portada (subir imagen)<input type="file" accept="image/*" class="subirPortada" hidden></label>
           <div class="extra">
             <h3>🎁 Bonos</h3>
             <p class="muted small">4 PDFs cortos para vender junto al ebook: checklist, plantilla, reto de 30 días y guía rápida.</p>
@@ -118,7 +126,7 @@
 
   <!-- MIS EBOOKS -->
   <section id="tab-mis" class="tab">
-    <div id="misLista" class="mis"></div>
+    <div id="misLista" class="card"></div>
   </section>
 </main>
 

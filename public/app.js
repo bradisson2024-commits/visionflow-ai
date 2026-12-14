@@ -158,6 +158,11 @@ function manejar(ev) {
     $('#eligePortada').classList.remove('hidden');
     $('#portadas').innerHTML = ev.portadas.map((p) => `<figure data-d="${p.diseno}">
       <img src="/salida/${actual}/${p.preview}?t=${ev.t}"><figcaption>Usar diseño ${p.diseno}</figcaption></figure>`).join('');
+    $('#copiarPrompts').innerHTML = (ev.prompts || []).map((p, i) => `<button data-copiar="${i}">📋 Copiar texto del diseño ${i + 1}</button>`).join('');
+    document.querySelectorAll('[data-copiar]').forEach((b) => (b.onclick = async () => {
+      await navigator.clipboard.writeText(`Genera esta portada de ebook como imagen vertical 3:4:\n\n${ev.prompts[b.dataset.copiar]}`);
+      b.textContent = '✓ Copiado: pégalo en Gemini';
+    }));
     document.querySelectorAll('#portadas figure').forEach((f) => (f.onclick = async () => {
       $('#eligePortada').classList.add('hidden');
       await api(`/api/ebooks/${actual}/portada`, { diseno: f.dataset.d });
@@ -166,6 +171,22 @@ function manejar(ev) {
   if (ev.paso === 'fin') { fuente.close(); mostrarListo(actual, ev.data); }
   if (ev.paso === 'error') { fuente.close(); toast(`Error: ${ev.mensaje}`); }
 }
+
+document.querySelectorAll('.subirPortada').forEach((input) => (input.onchange = async () => {
+  const file = input.files[0];
+  if (!file || !actual) return;
+  const res = await fetch(`/api/ebooks/${actual}/portada-subida`, { method: 'POST', headers: { 'Content-Type': file.type || 'image/jpeg' }, body: file });
+  const r = await res.json();
+  input.value = '';
+  if (!res.ok) return toast(r.error || 'No se pudo subir');
+  $('#eligePortada').classList.add('hidden');
+  // Si el ebook ya estaba listo, refrescar la vista con la portada nueva
+  if (!$('#paso5').classList.contains('hidden')) {
+    const j = await api(`/api/ebooks/${actual}`);
+    mostrarListo(actual, j.data);
+    $('#portadaFinal').src += `?t=${Date.now()}`;
+  }
+}));
 
 $('#btnCancelar').onclick = () => actual && api(`/api/ebooks/${actual}/cancelar`, {});
 
@@ -195,9 +216,12 @@ $('#btnNuevo').onclick = () => { $('#descripcion').value = ''; irPaso('paso1'); 
 // ---------- Mis ebooks ----------
 async function cargarMis() {
   const lista = await api('/api/ebooks');
-  $('#misLista').innerHTML = lista.length ? lista.map((e) => `<a href="#" data-id="${e.id}">
-    ${e.portada ? `<img src="/salida/${e.id}/${e.portada}">` : '<img alt="">'}
-    <div>${esc(e.titulo)}</div><div class="muted small">${e.estado}</div></a>`).join('')
+  $('#misLista').innerHTML = lista.length ? `<h2>Mis ebooks</h2>
+    <p class="muted">Tus ebooks creados: portada, capítulos ilustrados, PDF listo para vender y página de venta.</p>
+    <div class="galeria">${lista.map((e) => `<a href="#" class="libro" data-id="${e.id}">
+      ${e.portada ? `<img src="/salida/${e.id}/${e.portada}">` : '<div class="sin-portada"></div>'}
+      <span class="nicho">${esc(e.categoria || (e.estado === 'listo' ? 'Ebook' : e.estado))}</span>
+      <b>${esc(e.titulo)}</b></a>`).join('')}</div>`
     : '<p class="muted">Aún no ha creado ebooks.</p>';
   document.querySelectorAll('#misLista a').forEach((a) => (a.onclick = async (ev) => {
     ev.preventDefault();

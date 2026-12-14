@@ -89,7 +89,7 @@ app.get('/api/ebooks', wrap(async () => {
   for (const d of dirs) {
     try {
       const s = JSON.parse(await fs.readFile(path.join(SALIDA, d, 'estado.json'), 'utf8'));
-      lista.push({ id: d, titulo: s.data.titulo || s.input.titulo, estado: s.estado, pdf: s.data.pdf, portada: s.data.portadas?.find((p) => p.diseno === s.data.portadaElegida)?.preview });
+      lista.push({ id: d, titulo: s.data.titulo || s.input.titulo, categoria: s.data.categoria || '', estado: s.estado, pdf: s.data.pdf, portada: s.data.portadas?.find((p) => p.diseno === s.data.portadaElegida)?.preview });
     } catch {}
   }
   return lista;
@@ -117,6 +117,29 @@ app.post('/api/ebooks/:id/portada', wrap(async (req) => {
   if (!job?._portada) throw new Error('Este ebook no está esperando portada');
   job._portada(Number(req.body.diseno) || 1);
   return { ok: true };
+}));
+
+// Portada propia (por ejemplo, hecha gratis en la app de Gemini): se sube la imagen y se usa como diseño 4.
+app.post('/api/ebooks/:id/portada-subida', express.raw({ type: 'image/*', limit: '20mb' }), wrap(async (req) => {
+  const job = await cargarJob(req.params.id);
+  if (!job) throw new Error('No existe');
+  const tipo = req.headers['content-type'] || '';
+  const ext = tipo.includes('png') ? 'png' : tipo.includes('webp') ? 'webp' : 'jpg';
+  if (!req.body?.length) throw new Error('No llegó la imagen');
+  const file = `portada_propia_${Date.now()}.${ext}`;
+  await fs.writeFile(path.join(job.dir, file), req.body);
+  const portada = { diseno: 4, imagen: file, preview: file, propia: true };
+  job.data.portadas = (job.data.portadas || []).filter((p) => p.diseno !== 4).concat(portada);
+  job.data.portadaElegida = 4;
+  if (job._portada) job._portada(4);
+  else if (job.data.pdf) {
+    // Ebook ya terminado: se vuelve a montar el PDF con la portada nueva.
+    const { renderEbookPDF } = await import('./lib/pdf.js');
+    const r = await renderEbookPDF(job.dir, job.data);
+    job.data.totalPaginas = r.paginas;
+  }
+  await fs.writeFile(path.join(job.dir, 'estado.json'), JSON.stringify(job.public(), null, 2));
+  return { portada };
 }));
 
 app.post('/api/ebooks/:id/cancelar', wrap(async (req) => {
