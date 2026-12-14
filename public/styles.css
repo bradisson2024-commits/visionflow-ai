@@ -60,6 +60,11 @@ details.sub { margin-top: 14px; } details.sub summary { cursor: pointer; color: 
 .propia { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 6px; } .propia a { color: var(--acc); }
 .propia .row { flex-wrap: wrap; margin: 8px 0; } .subir { cursor: pointer; margin: 6px 0; }
 
+.flow { background: #0f141c; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+.flowHead { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; }
+.flowHead button { padding: 6px 12px; font-size: 13px; }
+.flow textarea { font: 12px/1.45 ui-monospace, Consolas, monospace; color: #c9d4df; margin: 8px 0 0; background: #0b0f15; }
+
 /* Mis ebooks: galería */
 .galeria { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px; margin-top: 16px; }
 .libro { background: #1c2330; border: 1px solid var(--line); border-radius: 14px; padding: 10px 10px 14px; color: var(--text); text-decoration: none; transition: .15s; }

@@ -27,9 +27,11 @@ Hay 3 formas de conseguir la portada, de mejor a más sencilla:
    minimalista luminosa). El programa **lee la portada para comprobar que el título está bien escrito**; si no, reintenta
    y, si vuelve a fallar, usa el plan B. Requiere que su clave de Gemini tenga acceso al modelo de imágenes
    (puede tener costo: unos US$ 0,04 por imagen).
-2. **Gratis con la app de Gemini**: en la pantalla de portadas, pulse "Copiar texto del diseño", péguelo en
-   gemini.google.com, descargue la imagen y súbala con "Subir mi portada". También sirve una portada de Canva.
-   Puede cambiar la portada después con "Cambiar portada" y el PDF se vuelve a montar.
+2. **Creada por usted en Flow** (gratis): el programa le da **3 prompts en inglés** solo para la portada
+   (foto cálida con título elegante, impacto con letras gruesas, minimalista luminosa), con el título y el subtítulo
+   exactos en español. Cópielo, créela en Flow (labs.google/flow) en formato vertical 3:4, descárguela y súbala con
+   "Subir mi portada". Se coloca en el ebook y el PDF se vuelve a montar. Los prompts están en la pantalla de portadas
+   y también cuando el ebook ya está listo, junto al botón "Descargar portada".
 3. **Automática y gratis con fotos del tema**: si no hay Gemini Image, el programa busca una **foto profesional
    del tema** de cada ebook (un gato para un ebook de gatos, un pastel para uno de repostería) en **Pexels**
    (clave gratis) u **Openverse** (sin clave, solo fotos de dominio público) y le pone el título con diseño de portada.

@@ -84,11 +84,11 @@
         <h3>Elige tu portada para terminar</h3>
         <div id="portadas" class="portadas"></div>
         <div class="propia">
-          <h3>¿Quieres una portada con el título dibujado por la IA, gratis?</h3>
-          <p class="muted small">1) Copia el texto de un diseño · 2) Pégalo en <a href="https://gemini.google.com" target="_blank">gemini.google.com</a> y pídele la imagen ·
-            3) Descárgala y súbela aquí. También puedes subir una portada hecha en Canva.</p>
-          <div class="row" id="copiarPrompts"></div>
-          <label class="btn subir">📤 Subir mi portada<input type="file" accept="image/*" class="subirPortada" hidden></label>
+          <h3>🎨 O crea tu portada en Flow</h3>
+          <p class="muted small">1) Copia un prompt (en inglés) · 2) Pégalo en <a href="https://labs.google/flow" target="_blank">Flow</a> con formato vertical 3:4 ·
+            3) Descarga la imagen · 4) Súbela aquí y se coloca como portada del ebook.</p>
+          <div class="flowPrompts"></div>
+          <label class="btn primary subir">📤 Subir mi portada<input type="file" accept="image/*" class="subirPortada" hidden></label>
         </div>
       </div>
       <button id="btnCancelar" class="link">Detener</button>
@@ -102,7 +102,14 @@
           <p id="infoFinal" class="muted"></p>
           <a id="descargar" class="btn primary big" download>Descargar PDF</a>
           <a id="abrir" class="btn" target="_blank">Abrir el PDF en otra pestaña</a>
-          <label class="btn subir">🔄 Cambiar portada (subir imagen)<input type="file" accept="image/*" class="subirPortada" hidden></label>
+          <a id="descargarPortada" class="btn" download>🖼️ Descargar portada</a>
+          <div class="extra">
+            <h3>🎨 Portada en Flow</h3>
+            <p class="muted small">Copia un prompt en inglés, crea la portada en <a href="https://labs.google/flow" target="_blank">Flow</a> (vertical 3:4),
+              descárgala y súbela: se coloca en el ebook y el PDF se vuelve a montar.</p>
+            <div class="flowPrompts"></div>
+            <label class="btn primary subir">📤 Subir portada de Flow<input type="file" accept="image/*" class="subirPortada" hidden></label>
+          </div>
           <div class="extra">
             <h3>🎁 Bonos</h3>
             <p class="muted small">4 PDFs cortos para vender junto al ebook: checklist, plantilla, reto de 30 días y guía rápida.</p>

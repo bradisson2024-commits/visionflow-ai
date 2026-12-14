@@ -158,11 +158,7 @@ function manejar(ev) {
     $('#eligePortada').classList.remove('hidden');
     $('#portadas').innerHTML = ev.portadas.map((p) => `<figure data-d="${p.diseno}">
       <img src="/salida/${actual}/${p.preview}?t=${ev.t}"><figcaption>Usar diseño ${p.diseno}</figcaption></figure>`).join('');
-    $('#copiarPrompts').innerHTML = (ev.prompts || []).map((p, i) => `<button data-copiar="${i}">📋 Copiar texto del diseño ${i + 1}</button>`).join('');
-    document.querySelectorAll('[data-copiar]').forEach((b) => (b.onclick = async () => {
-      await navigator.clipboard.writeText(`Genera esta portada de ebook como imagen vertical 3:4:\n\n${ev.prompts[b.dataset.copiar]}`);
-      b.textContent = '✓ Copiado: pégalo en Gemini';
-    }));
+    pintarPromptsFlow(ev.prompts);
     document.querySelectorAll('#portadas figure').forEach((f) => (f.onclick = async () => {
       $('#eligePortada').classList.add('hidden');
       await api(`/api/ebooks/${actual}/portada`, { diseno: f.dataset.d });
@@ -170,6 +166,23 @@ function manejar(ev) {
   }
   if (ev.paso === 'fin') { fuente.close(); mostrarListo(actual, ev.data); }
   if (ev.paso === 'error') { fuente.close(); toast(`Error: ${ev.mensaje}`); }
+}
+
+const ESTILOS_FLOW = ['Foto cálida, título elegante', 'Impacto, letras gruesas', 'Minimalista y luminosa'];
+function pintarPromptsFlow(prompts = []) {
+  document.querySelectorAll('.flowPrompts').forEach((cont) => {
+    cont.innerHTML = prompts.map((p, i) => `<div class="flow">
+      <div class="flowHead"><b>Prompt ${i + 1} · ${ESTILOS_FLOW[i] || ''}</b>
+        <button data-copiar="${i}">📋 Copiar prompt</button></div>
+      <textarea readonly rows="4">${esc(p)}</textarea></div>`).join('') || '<p class="muted small">No hay prompts para este ebook.</p>';
+    cont.querySelectorAll('[data-copiar]').forEach((b) => (b.onclick = async () => {
+      const texto = prompts[b.dataset.copiar];
+      try { await navigator.clipboard.writeText(texto); }
+      catch { const t = b.closest('.flow').querySelector('textarea'); t.select(); document.execCommand('copy'); }
+      b.textContent = '✓ Copiado: pégalo en Flow';
+      setTimeout(() => (b.textContent = '📋 Copiar prompt'), 4000);
+    }));
+  });
 }
 
 document.querySelectorAll('.subirPortada').forEach((input) => (input.onchange = async () => {
@@ -196,7 +209,9 @@ function mostrarListo(id, d) {
   const portada = d.portadas?.find((p) => p.diseno === d.portadaElegida) || d.portadas?.[0];
   $('#portadaFinal').src = portada ? `/salida/${id}/${portada.preview}` : '';
   $('#infoFinal').textContent = `${d.titulo} · ${d.totalPaginas} páginas · ${d.capitulos.length} capítulos`;
-  $('#descargar').href = $('#abrir').href = `/salida/${id}/${d.pdf}`;
+  $('#descargar').href = $('#abrir').href = `/salida/${id}/${d.pdf}?t=${Date.now()}`;
+  $('#descargarPortada').href = portada ? `/salida/${id}/${portada.preview}` : '#';
+  pintarPromptsFlow(d.promptsPortada);
   $('#bonos').innerHTML = (d.bonos || []).map((b) => `<li><a href="/salida/${id}/${b.pdf}" target="_blank">${esc(b.titulo)}</a></li>`).join('');
   $('#venta').innerHTML = d.paginaVenta ? `<a href="/salida/${id}/${d.paginaVenta}" target="_blank">Abrir página de venta</a>` : '';
 }
