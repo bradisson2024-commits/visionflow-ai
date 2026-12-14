@@ -42,7 +42,7 @@ function tarjetaProducto(p, i) {
     <div>
       <h3>${esc(p.nombre)}</h3>
       <div class="meta">${esc(p.plataforma)} · ${esc(p.formato)} · ${esc(p.precio)}
-        ${p.url && p.url.startsWith('http') ? ` · <a href="${esc(p.url)}" target="_blank" style="color:inherit">ver página</a>` : ''}</div>
+        ${p.url && p.url.startsWith('http') ? ` · <a href="${esc(p.url)}" target="_blank" style="color:inherit">${p.verificado ? '✅ ver página real' : 'ver página'}</a>` : ''}</div>
       <div><b>Problema:</b> ${esc(p.problema)}</div>
       <div><b>Promesa:</b> ${esc(p.promesa)}</div>
       <div class="tags">
@@ -71,14 +71,17 @@ function mostrarProductos(list, sources = []) {
 }
 
 $('#btnRadar').onclick = (e) => busy(e.target, async () => {
-  $('#radarRes').innerHTML = '<p class="muted">Buscando en Google lo que se vende en Brasil… (puede tardar 30-60 s)</p>';
+  $('#radarRes').innerHTML = '<p class="muted">Leyendo páginas reales: ranking de más vendidos de Amazon Brasil y páginas de Hotmart, Kiwify y Eduzz… (puede tardar 1-2 minutos)</p>';
   const r = await api('/api/radar', { nicho: $('#nicho').value });
-  if (!r.productos.length) return ($('#radarRes').innerHTML = '<p class="muted">No se encontraron productos. Pruebe con otro nicho.</p>');
+  if (!r.productos.length) {
+    return ($('#radarRes').innerHTML = `<p class="muted">${esc(r.mensaje || 'No se encontraron productos en las páginas leídas. Pruebe con otro nicho (mejor en portugués, por ejemplo "finanças pessoais").')}</p>`
+      + (r.errores?.length ? `<p class="muted small">${r.errores.map(esc).join('<br>')}</p>` : ''));
+  }
   mostrarProductos(r.productos, r.sources);
-  if (r.sinBusqueda) $('#radarRes').insertAdjacentHTML('afterbegin', `<div class="aviso" style="border-color:var(--acc);color:var(--acc)">
-    ⚠️ Su clave gratuita de Gemini no permite la <b>búsqueda en vivo en Google</b> ahora mismo, así que estos resultados son una
-    <b>estimación de la IA</b> con lo que ya conoce (pueden no estar actualizados). Compruebe cada producto en Hotmart antes de decidir,
-    o use "Analizar una página de venta concreta" con la URL de un producto real.</div>`);
+  if (r.reales) $('#radarRes').insertAdjacentHTML('afterbegin', `<div class="aviso" style="border-color:#3ccf91;color:#3ccf91">
+    ✅ <b>Datos reales:</b> cada producto sale de una página leída ahora mismo (ranking de Amazon Brasil o página de venta de Hotmart/Kiwify/Eduzz).
+    Pulse "ver página real" para comprobarlo.${r.errores?.length ? `<br><small>No se pudo leer: ${r.errores.map(esc).join(' · ')}</small>` : ''}</div>`);
+  if (r.demo) $('#radarRes').insertAdjacentHTML('afterbegin', '<div class="aviso">Modo demo: productos de ejemplo. Ponga su clave de Gemini para ver datos reales.</div>');
 });
 
 $('#btnAnalizar').onclick = (e) => busy(e.target, async () => {

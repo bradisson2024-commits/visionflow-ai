@@ -9,8 +9,9 @@ mismo problema, contenido nuevo, listo para vender.
 
 ## Qué hace
 
-1. **🇧🇷 Radar Brasil**: busca en Google (con Gemini) productos con señales de venta en Hotmart, Kiwify, Eduzz,
-   Monetizze y Amazon Brasil, y comprueba la competencia en español. A cada uno le da una **puntuación de oportunidad**
+1. **🇧🇷 Radar Brasil con datos reales**: abre desde su ordenador el ranking de **más vendidos de Amazon Brasil (Kindle)**
+   y páginas de venta reales de **Hotmart, Kiwify y Eduzz** (encontradas con DuckDuckGo/Bing, sin clave). La IA solo
+   resume lo que dicen esas páginas: cada producto lleva el enlace a su página real y nunca se inventan productos. A cada uno le da una **puntuación de oportunidad**
    y una idea de producto original en español. También puede **analizar una página de venta** concreta (URL o texto).
 2. **✍️ Creador de ebooks**: tema → 3 enfoques → título y subtítulo → extensión (15–150 páginas) → estructura →
    capítulos → ilustraciones → **3 portadas para elegir** → **PDF maquetado** (índice, capítulos, consejos, ejercicios, tablas).
@@ -85,8 +86,9 @@ Hay 3 formas de conseguir la portada, de mejor a más sencilla:
 
 ## Límites a tener en cuenta
 
-- Las plataformas **no publican cifras de ventas**: el radar estima la demanda con señales públicas
-  (rankings, afiliados, anuncios, reseñas). Verifique antes de invertir.
+- Las plataformas **no publican cifras de ventas**: el radar mide la demanda con las señales reales que aparecen
+  en las páginas (posición en el ranking de Amazon, reseñas, notas, "mais vendido"). Amazon o los buscadores pueden
+  bloquear consultas muy seguidas: si no sale nada, espere unos minutos. Verifique antes de invertir.
 - El nivel gratuito de Gemini limita las peticiones por minuto y por día. El programa espera y reintenta,
   pero un ebook largo (100+ páginas) puede tardar o agotar la cuota del día.
 - La generación de imágenes con Gemini puede no estar incluida en el nivel gratuito; en ese caso se usa Pollinations,
@@ -98,6 +100,7 @@ Hay 3 formas de conseguir la portada, de mejor a más sencilla:
 server.js        servidor y API
 lib/ai.js        cliente de Gemini (JSON, búsqueda en Google, imágenes) + modo demo
 lib/radar.js     Radar Brasil y analizador de páginas de venta
+lib/fuentes.js   lectura de páginas reales (Amazon Brasil, Hotmart/Kiwify/Eduzz vía buscador)
 lib/ebook.js     creación del ebook, bonos y página de venta
 lib/pdf.js       maquetación y PDF
 lib/images.js    imágenes con respaldo
