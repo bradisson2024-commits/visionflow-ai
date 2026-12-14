@@ -75,6 +75,10 @@ $('#btnRadar').onclick = (e) => busy(e.target, async () => {
   const r = await api('/api/radar', { nicho: $('#nicho').value });
   if (!r.productos.length) return ($('#radarRes').innerHTML = '<p class="muted">No se encontraron productos. Pruebe con otro nicho.</p>');
   mostrarProductos(r.productos, r.sources);
+  if (r.sinBusqueda) $('#radarRes').insertAdjacentHTML('afterbegin', `<div class="aviso" style="border-color:var(--acc);color:var(--acc)">
+    ⚠️ Su clave gratuita de Gemini no permite la <b>búsqueda en vivo en Google</b> ahora mismo, así que estos resultados son una
+    <b>estimación de la IA</b> con lo que ya conoce (pueden no estar actualizados). Compruebe cada producto en Hotmart antes de decidir,
+    o use "Analizar una página de venta concreta" con la URL de un producto real.</div>`);
 });
 
 $('#btnAnalizar').onclick = (e) => busy(e.target, async () => {
