@@ -69,6 +69,11 @@
           <option value="cinematico">Fotografía cinematográfica</option>
           <option value="acuarela">Acuarela</option>
         </select></label>
+      <div id="bonosBox" class="hidden">
+        <label>🎁 Bonos del producto de Brasil que se crearán en español (contenido propio)</label>
+        <div id="bonosLista"></div>
+        <div class="row"><input id="bonoExtra" placeholder="Añadir otro bono…"><button id="btnBonoExtra" type="button">Añadir</button></div>
+      </div>
       <button id="btnCrear" class="primary big">Aprobar y crear mi ebook</button>
       <button class="link" data-volver="paso2">← Volver</button>
     </div>
@@ -112,7 +117,7 @@
           </div>
           <div class="extra">
             <h3>🎁 Bonos</h3>
-            <p class="muted small">4 PDFs cortos para vender junto al ebook: checklist, plantilla, reto de 30 días y guía rápida.</p>
+            <p class="muted small" id="bonosInfo">4 PDFs cortos para vender junto al ebook: checklist, plantilla, reto de 30 días y guía rápida.</p>
             <button id="btnBonos">Crear 4 bonos</button>
             <ul id="bonos"></ul>
           </div>

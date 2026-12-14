@@ -52,6 +52,8 @@ function tarjetaProducto(p, i) {
         ${(p.senales || []).map((s) => `<span class="tag">${esc(s)}</span>`).join('')}
       </div>
       <p class="muted small">${esc(p.por_que)}</p>
+      ${(p.bonos || []).length ? `<div class="bonosOrig">🎁 <b>Bonos del original (se replican en español):</b>
+        ${p.bonos.map((b) => `<span class="tag">${esc(typeof b === 'string' ? b : b.nombre)}${b.tipo ? ` · ${esc(b.tipo)}` : ''}</span>`).join('')}</div>` : ''}
       <div class="idea">💡 <b>Tu versión en español:</b> ${esc(p.idea_es)}</div>
       <button class="primary" data-replicar="${i}">Crear mi versión original en español →</button>
     </div></div>`;
@@ -82,9 +84,28 @@ $('#btnAnalizar').onclick = (e) => busy(e.target, async () => {
     senales: (p.estructura_visible || []).slice(0, 6) }]);
 });
 
+let bonosOrigen = [];
+function pintarBonos() {
+  $('#bonosBox').classList.toggle('hidden', !bonosOrigen.length);
+  $('#bonosLista').innerHTML = bonosOrigen.map((b, i) => `<label class="bonoItem">
+    <input type="checkbox" data-bono="${i}" ${b.off ? '' : 'checked'}>
+    <span><b>${esc(b.nombre)}</b>${b.tipo ? ` <span class="tag">${esc(b.tipo)}</span>` : ''}<br><small class="muted">${esc(b.descripcion || '')}</small></span></label>`).join('');
+  document.querySelectorAll('[data-bono]').forEach((c) => (c.onchange = () => { bonosOrigen[c.dataset.bono].off = !c.checked; }));
+}
+$('#btnBonoExtra').onclick = () => {
+  const nombre = $('#bonoExtra').value.trim();
+  if (!nombre) return;
+  bonosOrigen.push({ nombre, tipo: '', descripcion: 'Bono añadido por usted' });
+  $('#bonoExtra').value = ''; pintarBonos();
+};
+// Si el usuario escribe su propio tema, ya no es una réplica: se olvidan los bonos del original
+$('#descripcion').addEventListener('input', () => { bonosOrigen = []; pintarBonos(); });
+
 async function replicar(p) {
-  const { descripcion } = await api('/api/replicar', p);
+  const { descripcion, bonos } = await api('/api/replicar', p);
   $('#descripcion').value = descripcion;
+  bonosOrigen = bonos || [];
+  pintarBonos();
   irPaso('paso1');
   tab('crear');
   $('#btnAngulos').click();
@@ -125,7 +146,8 @@ $('#paginas').oninput = actualizarPlan;
 let fuente;
 $('#btnCrear').onclick = (e) => busy(e.target, async () => {
   const body = { ...elegido, titulo: $('#titulo').value, subtitulo: $('#subtitulo').value, autor: $('#autor').value,
-    paginas: $('#paginas').value, estilo: $('#estilo').value };
+    paginas: $('#paginas').value, estilo: $('#estilo').value,
+    bonosOrigen: bonosOrigen.filter((b) => !b.off).map(({ off, ...b }) => b) };
   const { id } = await api('/api/ebooks', body);
   seguir(id, body.titulo);
 });
@@ -212,13 +234,20 @@ function mostrarListo(id, d) {
   $('#descargar').href = $('#abrir').href = `/salida/${id}/${d.pdf}?t=${Date.now()}`;
   $('#descargarPortada').href = portada ? `/salida/${id}/${portada.preview}` : '#';
   pintarPromptsFlow(d.promptsPortada);
-  $('#bonos').innerHTML = (d.bonos || []).map((b) => `<li><a href="/salida/${id}/${b.pdf}" target="_blank">${esc(b.titulo)}</a></li>`).join('');
+  $('#bonos').innerHTML = (d.bonos || []).map((b) => `<li><a href="/salida/${id}/${b.pdf}" target="_blank">${esc(b.titulo)}</a>${b.origen ? ` <small class="muted">(como «${esc(b.origen)}»)</small>` : ''}</li>`).join('');
+  api(`/api/ebooks/${id}`).then((j) => {
+    const n = (j.input.bonosOrigen || []).length;
+    $('#btnBonos').textContent = n ? `Crear ${n} bonos en español (como el original de Brasil)` : 'Crear 4 bonos';
+    $('#bonosInfo').textContent = n
+      ? `Bonos del producto de Brasil: ${j.input.bonosOrigen.map((b) => b.nombre).join(' · ')}. Se crean equivalentes en español con contenido propio.`
+      : '4 PDFs cortos para vender junto al ebook: checklist, plantilla, reto de 30 días y guía rápida.';
+  });
   $('#venta').innerHTML = d.paginaVenta ? `<a href="/salida/${id}/${d.paginaVenta}" target="_blank">Abrir página de venta</a>` : '';
 }
 
 $('#btnBonos').onclick = (e) => busy(e.target, async () => {
   const { bonos } = await api(`/api/ebooks/${actual}/bonos`, {});
-  $('#bonos').innerHTML = bonos.map((b) => `<li><a href="/salida/${actual}/${b.pdf}" target="_blank">${esc(b.titulo)}</a> — ${esc(b.descripcion)}</li>`).join('');
+  $('#bonos').innerHTML = bonos.map((b) => `<li><a href="/salida/${actual}/${b.pdf}" target="_blank">${esc(b.titulo)}</a> — ${esc(b.descripcion)}${b.origen ? ` <small class="muted">(como «${esc(b.origen)}»)</small>` : ''}</li>`).join('');
 });
 
 $('#btnVenta').onclick = (e) => busy(e.target, async () => {
@@ -226,7 +255,7 @@ $('#btnVenta').onclick = (e) => busy(e.target, async () => {
   $('#venta').innerHTML = `<a href="/salida/${actual}/${pagina}" target="_blank">Abrir página de venta</a> · el archivo está en la carpeta salida/${actual}/`;
 });
 
-$('#btnNuevo').onclick = () => { $('#descripcion').value = ''; irPaso('paso1'); };
+$('#btnNuevo').onclick = () => { $('#descripcion').value = ''; bonosOrigen = []; pintarBonos(); irPaso('paso1'); };
 
 // ---------- Mis ebooks ----------
 async function cargarMis() {

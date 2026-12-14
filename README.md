@@ -14,7 +14,11 @@ mismo problema, contenido nuevo, listo para vender.
    y una idea de producto original en español. También puede **analizar una página de venta** concreta (URL o texto).
 2. **✍️ Creador de ebooks**: tema → 3 enfoques → título y subtítulo → extensión (15–150 páginas) → estructura →
    capítulos → ilustraciones → **3 portadas para elegir** → **PDF maquetado** (índice, capítulos, consejos, ejercicios, tablas).
-3. **🎁 4 bonos en PDF**: checklist, plantilla, reto de 30 días y guía rápida.
+3. **🎁 Bonos en PDF replicados del original**: el radar y el analizador anotan los bonos que ofrece el producto
+   de Brasil (planillas, checklists, recetarios, videoclases…). Antes de crear el ebook puede marcar, desmarcar o añadir
+   bonos, y el programa crea **cada bono equivalente en español**: mismo propósito y formato, título adaptado y
+   contenido propio. Los bonos que no son PDF (videoclases, grupos, planillas de Excel) se entregan como su
+   equivalente escrito. Si el ebook no viene del radar, se crean 4 bonos estándar (checklist, plantilla, reto de 30 días y guía rápida).
 4. **🛒 Página de venta** en HTML con su precio y enlace de pago (Hotmart, Mercado Pago…).
 5. **📚 Mis ebooks**: todo se guarda en la carpeta `salida/` y no se pierde al cerrar la página.
 

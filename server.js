@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { config } from './lib/ai.js';
-import { radarBrasil, analizarPagina, replicarDescripcion } from './lib/radar.js';
+import { radarBrasil, analizarPagina, replicarDescripcion, bonosOrigen } from './lib/radar.js';
 import { proponerAngulos, construirEbook, crearBonos, crearPaginaVenta, plan } from './lib/ebook.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -67,7 +67,7 @@ app.get('/api/estado', (req, res) => res.json({ demo: config.demo, modelo: confi
 
 app.post('/api/radar', wrap((req) => radarBrasil(req.body)));
 app.post('/api/analizar', wrap((req) => analizarPagina(req.body)));
-app.post('/api/replicar', wrap(async (req) => ({ descripcion: replicarDescripcion(req.body) })));
+app.post('/api/replicar', wrap(async (req) => ({ descripcion: replicarDescripcion(req.body), bonos: bonosOrigen(req.body) })));
 app.post('/api/angulos', wrap(async (req) => ({ angulos: await proponerAngulos(req.body) })));
 app.get('/api/plan', (req, res) => res.json(plan(req.query.paginas)));
 
