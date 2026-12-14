@@ -23,8 +23,13 @@ if not exist .env (
   notepad .env
 )
 
+set PORT=3210
+for /f "tokens=2 delims==" %%a in ('findstr /b "PORT=" .env') do set PORT=%%a
+
 echo.
-echo Abriendo VisionFlow en el navegador. Para cerrar el programa, cierre esta ventana.
-start "" http://localhost:3000
+echo Arrancando VisionFlow en http://localhost:%PORT%
+echo Para cerrar el programa, cierre esta ventana.
+rem Abre el navegador cuando el programa ya esta listo (espera 5 segundos)
+start "" /min cmd /c "timeout /t 5 /nobreak >nul & start http://localhost:%PORT%"
 call npm start
 pause

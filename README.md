@@ -68,7 +68,7 @@ Hay 3 formas de conseguir la portada, de mejor a más sencilla:
    ```bash
    npm start
    ```
-   y abra **http://localhost:3000**
+   y abra **http://localhost:3210**
 
 ## Configuración (`.env`)
 
@@ -81,7 +81,7 @@ Hay 3 formas de conseguir la portada, de mejor a más sencilla:
 | `PEXELS_API_KEY` | Clave gratis de Pexels (pexels.com/api) para fotos del tema |
 | `COVER_MODE` | `ia` (portada completa hecha por la IA) o `diseno` (arte + título rotulado) |
 | `CHROME_PATH` | Ruta a Chrome, si quiere usar uno ya instalado |
-| `PORT` | Puerto (por defecto 3000) |
+| `PORT` | Puerto (por defecto 3210, para no chocar con otros programas en el 3000) |
 
 ## Límites a tener en cuenta
 
