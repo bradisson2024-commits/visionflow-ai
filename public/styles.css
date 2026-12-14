@@ -81,3 +81,8 @@ details.sub { margin-top: 14px; } details.sub summary { cursor: pointer; color: 
 .spin::after { content: ''; display: inline-block; width: 12px; height: 12px; margin-left: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -1px; }
 @keyframes s { to { transform: rotate(360deg); } }
 @media (max-width: 700px) { .listo, .portadas { grid-template-columns: 1fr; } .row { flex-direction: column; align-items: stretch; } }
+
+.fotoCap { display: grid; grid-template-columns: 160px 1fr; gap: 12px; align-items: start; }
+.fotoCap img { width: 160px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; }
+.fotoCap textarea { width: 100%; }
+.fotoCap button, .fotoCap .btn { margin-top: 6px; margin-right: 6px; }

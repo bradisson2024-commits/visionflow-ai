@@ -142,6 +142,26 @@ app.post('/api/ebooks/:id/portada-subida', express.raw({ type: 'image/*', limit:
   return { portada };
 }));
 
+// Cambiar la foto de un capítulo por una propia (por ejemplo, creada en Flow) y volver a montar el PDF
+app.post('/api/ebooks/:id/capitulo/:n/imagen', express.raw({ type: 'image/*', limit: '20mb' }), wrap(async (req) => {
+  const job = await cargarJob(req.params.id);
+  const n = Number(req.params.n);
+  const cap = job?.data?.capitulos?.[n];
+  if (!cap) throw new Error('Ese capítulo no existe');
+  if (!req.body?.length) throw new Error('No llegó la imagen');
+  const tipo = req.headers['content-type'] || '';
+  const ext = tipo.includes('png') ? 'png' : tipo.includes('webp') ? 'webp' : 'jpg';
+  cap.imagen = `cap${n + 1}_propia_${Date.now()}.${ext}`;
+  await fs.writeFile(path.join(job.dir, cap.imagen), req.body);
+  if (job.data.pdf) {
+    const { renderEbookPDF } = await import('./lib/pdf.js');
+    const r = await renderEbookPDF(job.dir, job.data);
+    job.data.totalPaginas = r.paginas;
+  }
+  await fs.writeFile(path.join(job.dir, 'estado.json'), JSON.stringify(job.public(), null, 2));
+  return { imagen: cap.imagen };
+}));
+
 app.post('/api/ebooks/:id/cancelar', wrap(async (req) => {
   const job = await cargarJob(req.params.id);
   if (job) { job.cancelado = true; job._portada?.(1); }

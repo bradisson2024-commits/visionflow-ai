@@ -241,6 +241,7 @@ function mostrarListo(id, d) {
   $('#descargar').href = $('#abrir').href = `/salida/${id}/${d.pdf}?t=${Date.now()}`;
   $('#descargarPortada').href = portada ? `/salida/${id}/${portada.preview}` : '#';
   pintarPromptsFlow(d.promptsPortada);
+  pintarFotosCap(id, d);
   $('#bonos').innerHTML = (d.bonos || []).map((b) => `<li><a href="/salida/${id}/${b.pdf}" target="_blank">${esc(b.titulo)}</a>${b.origen ? ` <small class="muted">(como «${esc(b.origen)}»)</small>` : ''}</li>`).join('');
   api(`/api/ebooks/${id}`).then((j) => {
     const n = (j.input.bonosOrigen || []).length;
@@ -250,6 +251,33 @@ function mostrarListo(id, d) {
       : '4 PDFs cortos para vender junto al ebook: checklist, plantilla, reto de 30 días y guía rápida.';
   });
   $('#venta').innerHTML = d.paginaVenta ? `<a href="/salida/${id}/${d.paginaVenta}" target="_blank">Abrir página de venta</a>` : '';
+}
+
+const promptCap = (c) => `${c.prompt_ilustracion || c.titulo}. Photorealistic editorial photograph, horizontal 16:9, natural light, high detail. No text, no letters, no watermark.`;
+function pintarFotosCap(id, d) {
+  $('#fotosCap').innerHTML = (d.capitulos || []).map((c, i) => `<div class="flow fotoCap">
+    ${c.imagen ? `<img src="/salida/${id}/${c.imagen}?t=${Date.now()}" alt="">` : ''}
+    <div><div class="flowHead"><b>${i + 1}. ${esc(c.titulo)}</b></div>
+      <textarea readonly rows="3">${esc(promptCap(c))}</textarea>
+      <button data-copiarcap="${i}">📋 Copiar prompt</button>
+      <label class="btn subir">📤 Subir foto<input type="file" accept="image/*" data-subircap="${i}" hidden></label></div></div>`).join('');
+  document.querySelectorAll('[data-copiarcap]').forEach((b) => (b.onclick = async () => {
+    const t = b.parentElement.querySelector('textarea');
+    try { await navigator.clipboard.writeText(t.value); } catch { t.select(); document.execCommand('copy'); }
+    b.textContent = '✓ Copiado: pégalo en Flow';
+    setTimeout(() => (b.textContent = '📋 Copiar prompt'), 4000);
+  }));
+  document.querySelectorAll('[data-subircap]').forEach((input) => (input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    input.parentElement.firstChild.textContent = '⏳ Subiendo y montando el PDF…';
+    const res = await fetch(`/api/ebooks/${id}/capitulo/${input.dataset.subircap}/imagen`, { method: 'POST', headers: { 'Content-Type': file.type || 'image/jpeg' }, body: file });
+    const r = await res.json();
+    if (!res.ok) { toast(r.error || 'No se pudo subir'); input.parentElement.firstChild.textContent = '📤 Subir foto'; return; }
+    const j = await api(`/api/ebooks/${id}`);
+    mostrarListo(id, j.data);
+    toast('Foto cambiada: el PDF ya la incluye');
+  }));
 }
 
 $('#btnBonos').onclick = (e) => busy(e.target, async () => {

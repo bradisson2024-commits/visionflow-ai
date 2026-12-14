@@ -7,6 +7,10 @@ mismo problema, contenido nuevo, listo para vender.
 > plataformas cierran cuentas por ello). Toma el *problema* que resuelve y escribe un ebook nuevo, adaptado al público hispano.
 > Si quiere traducir un producto concreto, pida permiso o una licencia a su autor.
 
+## Actualizar
+
+Cierre la ventana del programa y haga doble clic en **`actualizar`**: descarga la última versión y la copia encima, sin tocar su `.env` ni sus ebooks. Después abra **`iniciar`**.
+
 ## Qué hace
 
 1. **🇧🇷 Radar Brasil con datos reales**: abre desde su ordenador el ranking de **más vendidos de Amazon Brasil (Kindle)**
@@ -79,6 +83,7 @@ Hay 3 formas de conseguir la portada, de mejor a más sencilla:
 | `GEMINI_TEXT_MODEL` | Modelo de texto (por defecto `gemini-3.5-flash-lite`; si Google lo retira, el programa busca otro solo) |
 | `GEMINI_IMAGE_MODEL` | Modelo de imágenes (por defecto `gemini-2.5-flash-image`) |
 | `IMAGE_PROVIDER` | `auto` (todo en orden), `fotos` (solo bancos de fotos), `gemini`, `pollinations` o `none` |
+| `PIXABAY_API_KEY` | Clave gratuita de Pixabay para fotos profesionales de cada capítulo (https://pixabay.com/api/docs/) |
 | `PEXELS_API_KEY` | Clave gratis de Pexels (pexels.com/api) para fotos del tema |
 | `COVER_MODE` | `ia` (portada completa hecha por la IA) o `diseno` (arte + título rotulado) |
 | `CHROME_PATH` | Ruta a Chrome, si quiere usar uno ya instalado |
