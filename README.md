@@ -30,14 +30,17 @@ Hay 3 formas de conseguir la portada, de mejor a más sencilla:
 2. **Gratis con la app de Gemini**: en la pantalla de portadas, pulse "Copiar texto del diseño", péguelo en
    gemini.google.com, descargue la imagen y súbala con "Subir mi portada". También sirve una portada de Canva.
    Puede cambiar la portada después con "Cambiar portada" y el PDF se vuelve a montar.
-3. **Plan B automático**: arte de fondo + título rotulado por el programa (siempre bien escrito).
+3. **Automática y gratis con fotos del tema**: si no hay Gemini Image, el programa busca una **foto profesional
+   del tema** de cada ebook (un gato para un ebook de gatos, un pastel para uno de repostería) en **Pexels**
+   (clave gratis) u **Openverse** (sin clave, solo fotos de dominio público) y le pone el título con diseño de portada.
+   Las ilustraciones de cada capítulo se buscan igual, sin repetir fotos.
 
 ## Todo gratis
 
 | Pieza | Herramienta |
 |---|---|
 | Texto y búsqueda | Gemini API, nivel gratuito |
-| Imágenes | Gemini; si falla o no hay cuota, Pollinations; si tampoco, una ilustración de relleno |
+| Imágenes | Gemini Image → fotos del tema de Pexels (clave gratis) → Openverse (sin clave) → Pollinations → relleno |
 | PDF | Chrome (Puppeteer), en su computadora |
 
 ## Instalación (Windows, Mac o Linux)
@@ -49,9 +52,10 @@ Hay 3 formas de conseguir la portada, de mejor a más sencilla:
    ```
    La instalación descarga Chrome para generar los PDF; tarda unos minutos.
 3. Saque su clave gratuita de Gemini en https://aistudio.google.com → **Get API key** (no pide tarjeta).
-4. Copie `.env.example` con el nombre `.env` y pegue la clave:
+4. Copie `.env.example` con el nombre `.env` y pegue las claves:
    ```
    GEMINI_API_KEY=su_clave_aquí
+   PEXELS_API_KEY=su_clave_de_pexels   (opcional, gratis: pexels.com/api)
    ```
    Sin clave, el programa funciona en **MODO DEMO** con contenido de ejemplo.
 5. Arranque:
@@ -67,7 +71,8 @@ Hay 3 formas de conseguir la portada, de mejor a más sencilla:
 | `GEMINI_API_KEY` | Su clave gratuita de Gemini |
 | `GEMINI_TEXT_MODEL` | Modelo de texto (por defecto `gemini-2.5-flash`) |
 | `GEMINI_IMAGE_MODEL` | Modelo de imágenes (por defecto `gemini-2.5-flash-image`) |
-| `IMAGE_PROVIDER` | `gemini`, `pollinations` o `none` |
+| `IMAGE_PROVIDER` | `auto` (todo en orden), `fotos` (solo bancos de fotos), `gemini`, `pollinations` o `none` |
+| `PEXELS_API_KEY` | Clave gratis de Pexels (pexels.com/api) para fotos del tema |
 | `COVER_MODE` | `ia` (portada completa hecha por la IA) o `diseno` (arte + título rotulado) |
 | `CHROME_PATH` | Ruta a Chrome, si quiere usar uno ya instalado |
 | `PORT` | Puerto (por defecto 3000) |
