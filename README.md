@@ -75,7 +75,7 @@ Hay 3 formas de conseguir la portada, de mejor a más sencilla:
 | Variable | Para qué |
 |---|---|
 | `GEMINI_API_KEY` | Su clave gratuita de Gemini |
-| `GEMINI_TEXT_MODEL` | Modelo de texto (por defecto `gemini-2.5-flash`) |
+| `GEMINI_TEXT_MODEL` | Modelo de texto (por defecto `gemini-3.5-flash-lite`; si Google lo retira, el programa busca otro solo) |
 | `GEMINI_IMAGE_MODEL` | Modelo de imágenes (por defecto `gemini-2.5-flash-image`) |
 | `IMAGE_PROVIDER` | `auto` (todo en orden), `fotos` (solo bancos de fotos), `gemini`, `pollinations` o `none` |
 | `PEXELS_API_KEY` | Clave gratis de Pexels (pexels.com/api) para fotos del tema |

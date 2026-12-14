@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { config } from './lib/ai.js';
+import { config, modeloTextoActual } from './lib/ai.js';
 import { radarBrasil, analizarPagina, replicarDescripcion, bonosOrigen } from './lib/radar.js';
 import { proponerAngulos, construirEbook, crearBonos, crearPaginaVenta, plan } from './lib/ebook.js';
 
@@ -63,7 +63,7 @@ async function cargarJob(id) {
 }
 
 // ---------- API ----------
-app.get('/api/estado', (req, res) => res.json({ demo: config.demo, modelo: config.textModel, imagenes: process.env.IMAGE_PROVIDER || 'gemini' }));
+app.get('/api/estado', (req, res) => res.json({ demo: config.demo, modelo: modeloTextoActual(), imagenes: process.env.IMAGE_PROVIDER || 'gemini' }));
 
 app.post('/api/radar', wrap((req) => radarBrasil(req.body)));
 app.post('/api/analizar', wrap((req) => analizarPagina(req.body)));
